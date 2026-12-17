@@ -65,6 +65,13 @@ def listing(v, title, items, i, route, render):
 def describe(action):
     kind, *a = action
     title = ACTIONS[kind]
+    if kind == "batch":
+        return tr(
+            "Добавить {0} · {1} шт. по {2}. Подтверждаю проверку содержимого и прав на распространение.",
+            a[1],
+            len(a[3]) if isinstance(a[3], list) else a[3],
+            rub(a[2]),
+        )
     if kind == "pay":
         return f"{title} #{a[0]} · Telegram ID {a[1]} · {rub(a[2])} → {usdt(a[3])}"
     if kind == "reward":
@@ -181,39 +188,38 @@ def batch(db, key, args, text):
         text = None
         key = "apreview" if count else "aunits"
     price = rest[0]
+    files = count or []
+    if not isinstance(files, list):
+        raise ValueError
     if key == "aunits":
-        if text is None:
-            v.block(tr("Тестовые архивы · 3 из 4"), Товар=name, Добавлено=count)
-            if count < 500:
-                v.row(
-                    *(
-                        b(f"+{n}", "apreview", pid, name, count + n, price, icon="plus")
-                        for n in (1, 10, 25)
-                        if count + n <= 500
-                    )
-                )
-            if count:
-                v.btn(
-                    tr("К предпросмотру"),
-                    "apreview",
-                    pid,
-                    name,
-                    count,
-                    price,
-                    icon="forward",
-                )
-            return v.ask(
-                tr(
-                    "Одна строка со знаком + соответствует одному тестовому архиву. До 500 шт. в партии. Файлы не принимаются."
-                ),
-                ["aunits", pid, name, count, price],
-                ["aprice", pid, name, count],
-                ROOT,
+        if text is not None:
+            if not isinstance(text, list):
+                raise ValueError
+            seen = {x["message"] for x in files}
+            files = [*files, *(x for x in text if x["message"] not in seen)]
+            if len(files) > 500:
+                raise ValueError
+        v.block(tr("Загрузка ZIP · 3 из 4"), Товар=name, Добавлено=len(files))
+        if files:
+            v.note("\n".join(e(x["name"]) for x in files[-5:]))
+            v.btn(
+                tr("К предпросмотру"),
+                "apreview",
+                pid,
+                name,
+                files,
+                price,
+                icon="forward",
             )
-        lines = text.splitlines()
-        if not all(line.strip() == "+" for line in lines):
-            raise ValueError
-        count += len(lines)
+        return v.ask(
+            tr(
+                "Отправьте ZIP-файлы по одному или группой. Один архив — одна единица товара. До 500 архивов по 20 МБ."
+            ),
+            ["aunits", pid, name, files, price],
+            ["aprice", pid, name, files],
+            ROOT,
+        )
+    count = len(files)
     number(count, 1, 500)
     v.block(
         tr("Новая партия товаров · 4 из 4"),
@@ -225,14 +231,14 @@ def batch(db, key, args, text):
     v.btn(
         tr("Подтвердить добавление"),
         "areason",
-        ["batch", pid, name, price, count],
-        ["apreview", pid, name, count, price],
+        ["batch", pid, name, price, files],
+        ["apreview", pid, name, files, price],
         icon="confirm",
     )
     if count < 500:
-        v.btn(tr("Добавить ещё"), "aunits", pid, name, count, price, icon="plus")
-    return v.btn(tr("Изменить цену"), "aprice", pid, name, count, icon="tag").back(
-        "aunits", pid, name, 0, price, cancel=ROOT
+        v.btn(tr("Добавить ещё"), "aunits", pid, name, files, price, icon="plus")
+    return v.btn(tr("Изменить цену"), "aprice", pid, name, files, icon="tag").back(
+        "aunits", pid, name, files, price, cancel=ROOT
     )
 
 
@@ -306,7 +312,9 @@ def manage(db, u, key, args, text):
                 hint = {
                     "name": tr("Уникальное, до 48 символов"),
                     "price": tr("От 1 до 1 000 000 ₽"),
-                    "stock": tr("От 0 до 5 000 шт."),
+                    "stock": tr(
+                        "Укажите меньший остаток. Для увеличения загрузите новую партию ZIP."
+                    ),
                     "format": tr("До 20 символов"),
                 }.get(k, tr("До 800 символов"))
                 return (

@@ -28,7 +28,7 @@ def target(screen, message, callback):
     return ["home"], None
 
 
-def interact(db, uid, name, message, callback, admins, bot, update=0):
+def interact(db, uid, name, message, callback, admins, bot, update=0, files=None):
     new = uid not in db[User]
     if new:
         parent = None
@@ -54,7 +54,11 @@ def interact(db, uid, name, message, callback, admins, bot, update=0):
     denied = restriction(db, u, path, admins)
     if denied:
         return None, denied
-    if not callback and not message:
+    if files:
+        if path[0] != "aunits" or uid not in admins:
+            return None, STALE
+        text = files
+    elif not callback and not message:
         return None, TEXT_ONLY
     key, *args = path
     # Do not apply an old admin preview after another administrator changed data.

@@ -7,7 +7,7 @@ from ..deposits import create, invoices
 from ..finance import converted, from_usdt, quote, reserve, resolve, withdraw
 from ..models import Payment, RocketInvoice
 from ..xrocket import PENDING, amount
-from .base import View, b, date, number, pct, rub
+from .base import View, b, date, e, number, pct, rub
 from .locale_ru import tr
 from .texts import WITHDRAW
 
@@ -41,6 +41,31 @@ def detail(db, u, identifier, failed=False):
     item = db[RocketInvoice][identifier]
     if item.uid != u.id or item.testnet != settings.xrocket_testnet:
         raise ValueError
+    if item.status == "active" and item.link and item.rubles:
+        v = View().block(tr("Платёж создан!"))
+        v.note(
+            tr(
+                "Пополнение баланса → <b>{0}</b>\nК оплате: <b>{1} USDT</b> (≈ {2})",
+                e(u.name if u.name != "—" else u.id),
+                amount(item.cents),
+                rub(item.rubles),
+            )
+        )
+        v.note(
+            tr(
+                "После оплаты на баланс автоматически поступит <b>{0}</b>.",
+                rub(item.rubles),
+            )
+        )
+        if item.testnet:
+            v.note(tr("Тестовая сеть xRocket"))
+        if failed:
+            v.note(tr("Не удалось проверить статус. Повторите проверку позже."))
+        return (
+            v.btn(tr("Оплатить"), "url", item.link, icon="wallet")
+            .btn(tr("Проверить оплату"), "xcheck", identifier, icon="refresh")
+            .btn(tr("В меню"), "home", icon="back")
+        )
     v = View().block(
         tr("Счёт на пополнение #{0}", item.id),
         **(
@@ -173,15 +198,24 @@ def preview(db, u, purpose, n, rate):
         return (
             View()
             .block(tr("Сумма вне диапазона xRocket"))
-            .note(
-                tr(
-                    "Проверьте лимиты в рублях. Сумма счёта должна быть от 1 до 1 000 USDT."
-                )
-            )
+            .note(tr("Проверьте рублёвые лимиты магазина и введите другую сумму."))
             .back(*back, cancel=["profile"])
         )
+    if not out:
+        try:
+            bill = create(db, u, n, rate, fee, exact)
+        except ValueError:
+            return (
+                View()
+                .block(tr("Проверьте лимиты и открытые счета"))
+                .btn(tr("История счетов"), "xhistory", 0)
+                .back("deposit")
+            )
+        v = View()
+        v.request = ["invoice", bill.id, "create"]
+        return v
     v = View().block(
-        tr("Подтвердите заявку") if out else tr("Пополнение баланса"),
+        tr("Подтвердите заявку"),
         Сумма=rub(n),
         **(
             dict(Telegram_ID=u.id, Источник=tr("Реферальный баланс"))
@@ -192,12 +226,6 @@ def preview(db, u, purpose, n, rate):
         **({tr("К выплате") if out else tr("К оплате"): usdt(cents)}),
     )
     v.note(mode() + " · " + tr("Подтвердите курс в течение 2 минут."))
-    if not out and not settings.xrocket_testnet:
-        v.note(
-            tr(
-                "Средства поступят на основной баланс. Вывод доступен только с реферального баланса. Демотовары нельзя оплачивать реальными деньгами."
-            )
-        )
     return v.btn(
         tr("Подтвердить") if out else tr("Создать счёт"),
         "xwithdraw" if out else "xcreate",
@@ -282,6 +310,11 @@ def deposits(db, u, key, args, text):
                 Минимум=rub(c["low"]),
                 Максимум=rub(c["high"]),
             )
+            v.note(
+                tr(
+                    "Зачисление в рублях. Комиссия включается в счёт. Вывод доступен только с реферального баланса. Демотовары не оплачиваются реальными средствами."
+                )
+            )
             for group in ((100, 250, 500), (1000, 2500, 5000)):
                 buttons = [
                     b(rub(n), key, n, icon="wallet")
@@ -301,7 +334,7 @@ def deposits(db, u, key, args, text):
         if (
             not out
             and text
-            and re.fullmatch(r"[0-9]{1,4}(?:[.,][0-9]{1,2})?\s*USDT", text, re.I)
+            and re.fullmatch(r"[0-9]{1,10}(?:[.,][0-9]{1,2})?\s*USDT", text, re.I)
         ):
             cents = int(Decimal(text[:-4].strip().replace(",", ".")) * 100)
             v.request = ["rate", "usdt", cents]

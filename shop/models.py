@@ -86,6 +86,7 @@ class Unit(Record):
     __tablename__ = "units"
     pid: Mapped[int] = col(ForeignKey("products.id"))
     delivery: Mapped[int | None] = col(ForeignKey("orders.id"), default=None)
+    archive: Mapped[dict | None] = col(default=None)
     retired: Mapped[bool] = col(default=False)
 
 
@@ -165,7 +166,7 @@ class RocketInvoice(Record):
 
     __tablename__ = "rocket_invoices"
     __table_args__ = (
-        CheckConstraint("cents between 100 and 100000"),
+        CheckConstraint("cents > 0", name="positive_invoice"),
         CheckConstraint(
             "status in ('creating','active','partially_paid','paid','expired','cancelled')"
         ),

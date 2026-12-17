@@ -33,7 +33,7 @@ def quote(c, n, rate, out=False):
             rounding=ROUND_DOWN if out else ROUND_CEILING
         )
     )
-    if cents < 1 or (not out and not 100 <= cents <= 100000):
+    if cents < 1:
         raise ValueError
     return fee, cents
 
@@ -153,7 +153,7 @@ def eligible(db, u, total):
 
 
 def from_usdt(c, cents, rate):
-    if not 100 <= cents <= 100000:
+    if cents < 1:
         raise ValueError
     total = converted(cents, rate)
     net = (total * 10000 + (10000 + c["fee"]) // 2) // (10000 + c["fee"])

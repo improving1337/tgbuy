@@ -138,7 +138,9 @@ def apply(db, admin, action, reason):
         k, val = a
         db[Config][1].values = {**db.cfg, k: setting(db.cfg, k, val)}
     elif kind == "batch":
-        pid, name, price, count = a
+        pid, name, price, files = a
+        if not isinstance(files, list) or not 1 <= len(files) <= 500:
+            raise ValueError
         p = (
             db[Product][pid]
             if pid
@@ -151,8 +153,9 @@ def apply(db, admin, action, reason):
             )
         )
         p.price = price
-        for _ in range(count):
-            db.add(Unit, pid=p.id)
+        for file in files:
+            db.add(Unit, pid=p.id, archive=file)
+        a = [pid, name, price, len(files)]
     elif kind == "product":
         pid, k, val = a
         p = db[Product][pid]
@@ -160,8 +163,8 @@ def apply(db, admin, action, reason):
             left = units(db, p)
             for x in left[val:]:
                 x.retired = True
-            for _ in range(val - len(left)):
-                db.add(Unit, pid=p.id)
+            if val > len(left):
+                raise ValueError
         else:
             setattr(p, k, val)
     elif kind == "user":

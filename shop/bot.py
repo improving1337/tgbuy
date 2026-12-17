@@ -15,7 +15,9 @@ from .keyboards import inline_keyboard, reply_keyboard
 from .middleware import SerializeChat
 from .models import User
 from .ui.deposits import detail, payout_detail, preview
+from .ui.locale_ru import tr
 from .ui.texts import ERROR
+from .uploads import archive
 from .xrocket import GatewayError, api
 
 
@@ -39,10 +41,35 @@ async def deliver(msg, edit, screen, icons):
                 raise
 
 
-async def handle(event: Message | CallbackQuery, event_update: Update, bot_name: str):
+async def handle(
+    event: Message | CallbackQuery, event_update: Update, bot_name: str, album=None
+):
     cb = isinstance(event, CallbackQuery)
     msg = event.message if cb else event
     user = event.from_user
+    files = None
+    if not cb and msg.document and user.id in settings.admin_ids:
+        async with transaction() as db:
+            owner = db[User].get(user.id)
+            uploading = (
+                owner
+                and not owner.blocked
+                and (owner.screen.get("input") or [None])[0] == "aunits"
+            )
+        if not uploading:
+            await msg.answer(
+                tr("Откройте /admin → Добавить товары и перейдите к загрузке ZIP.")
+            )
+            return
+        try:
+            files = [await archive(part) for part in (album or [msg])]
+        except ValueError:
+            await msg.answer(
+                tr(
+                    "Группа не добавлена. Проверьте, что каждый файл — непустой ZIP без пароля до 20 МБ."
+                )
+            )
+            return
     async with transaction() as db:
         screen, alert = interact(
             db,
@@ -53,6 +80,7 @@ async def handle(event: Message | CallbackQuery, event_update: Update, bot_name:
             settings.admin_ids,
             bot_name,
             event_update.update_id,
+            files=files,
         )
         icons = db.cfg["icons"]
     if cb:
@@ -62,7 +90,7 @@ async def handle(event: Message | CallbackQuery, event_update: Update, bot_name:
         if not cb:
             await msg.answer(alert)
         return
-    if screen.get("request"):
+    while screen.get("request"):
         kind, identifier, action = screen["request"]
         if kind == "rate":
             try:

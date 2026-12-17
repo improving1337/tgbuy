@@ -5,6 +5,7 @@ import logging
 from datetime import timedelta
 from uuid import uuid4
 
+from aiogram.exceptions import TelegramAPIError
 from sqlalchemy import select
 
 from . import db
@@ -78,7 +79,8 @@ def credit(store, bill, legacy_rate=None):
     bill.credited_at = now()
 
 
-async def synchronize(identifier, uid, action):
+async def synchronize(identifier, uid, action, bot=None):
+    credited = None
     async with db.sessions() as session:
         bill = await session.get(RocketInvoice, identifier)
         if not bill or bill.uid != uid or bill.testnet != settings.xrocket_testnet:
@@ -109,6 +111,24 @@ async def synchronize(identifier, uid, action):
             row.paid_at = now()
             if row.rate:
                 credit(store, row)
+                credited = row.rubles
+    if credited and bot:
+        from .ui.base import rub
+        from .ui.locale_ru import tr
+
+        try:
+            await bot.send_message(
+                uid,
+                tr(
+                    "На основной баланс зачислено <b>{0}</b>. Счёт #{1}.",
+                    rub(credited),
+                    identifier,
+                ),
+            )
+        except TelegramAPIError:
+            logging.getLogger(__name__).warning(
+                "Could not notify about invoice %s", identifier
+            )
     return True
 
 
@@ -139,7 +159,7 @@ async def sync_payout(pid, submit=False):
     return True
 
 
-async def poll_deposits():
+async def poll_deposits(bot):
     while True:
         await asyncio.sleep(10)
         try:
@@ -177,7 +197,7 @@ async def poll_deposits():
                 await sync_payout(pid)
                 await asyncio.sleep(1)
             for identifier, uid in batch:
-                await synchronize(identifier, uid, "check")
+                await synchronize(identifier, uid, "check", bot)
                 await asyncio.sleep(1)
         except Exception as exc:
             logging.getLogger(__name__).warning(

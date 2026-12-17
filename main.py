@@ -40,7 +40,7 @@ async def main():
             initialize(store)
         bot_name = (await bot.me()).username
         poller = (
-            asyncio.create_task(poll_deposits()) if settings.xrocket_token else None
+            asyncio.create_task(poll_deposits(bot)) if settings.xrocket_token else None
         )
         try:
             await dispatcher(redis).start_polling(
