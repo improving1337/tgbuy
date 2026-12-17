@@ -1,19 +1,16 @@
-import asyncio
 import logging
 from contextlib import suppress
 from dataclasses import asdict
 from secrets import token_hex
 
-from aiogram import Bot, Dispatcher
-from aiogram.client.default import DefaultBotProperties
+from aiogram import Dispatcher
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.types import CallbackQuery, ErrorEvent, Message, Update
-from redis.asyncio import Redis
 
 from .config import settings
 from .controller import interact
-from .db import engine, transaction
-from .deposits import poll_deposits, synchronize
+from .db import transaction
+from .deposits import synchronize
 from .keyboards import inline_keyboard, reply_keyboard
 from .middleware import SerializeChat
 from .models import User
@@ -89,36 +86,9 @@ async def error(event: ErrorEvent):
 
 def dispatcher(redis):
     dp = Dispatcher(disable_fsm=True)
+    guard = SerializeChat(redis)
     for observer in (dp.message, dp.callback_query):
-        observer.outer_middleware(SerializeChat(redis))
+        observer.outer_middleware(guard)
         observer.register(handle)
     dp.errors.register(error)
     return dp
-
-
-async def main():
-    if not settings.bot_token:
-        raise SystemExit("Set BOT_TOKEN in .env")
-    bot = Bot(
-        settings.bot_token.get_secret_value(),
-        default=DefaultBotProperties(parse_mode="HTML", link_preview_is_disabled=True),
-    )
-    async with Redis.from_url(settings.redis_url) as redis:
-        await redis.ping()
-        poller = (
-            asyncio.create_task(poll_deposits()) if settings.xrocket_token else None
-        )
-        try:
-            await dispatcher(redis).start_polling(
-                bot, bot_name=(await bot.me()).username
-            )
-        finally:
-            if poller:
-                poller.cancel()
-                with suppress(asyncio.CancelledError):
-                    await poller
-            await engine.dispose()
-
-
-if __name__ == "__main__":
-    asyncio.run(main())

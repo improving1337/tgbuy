@@ -4,14 +4,18 @@ from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
+ROOT = Path(__file__).resolve().parent.parent
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=ROOT / ".env", env_file_encoding="utf-8-sig", extra="ignore"
+    )
     database_url: str = Field(
-        default="postgresql+asyncpg://localhost/store", repr=False
+        default=f"sqlite+aiosqlite:///{(ROOT / 'store.sqlite3').as_posix()}", repr=False
     )
     db_password_file: Path | None = None
-    redis_url: str = "redis://localhost:6379/0"
+    redis_url: str | None = None
     bot_token: SecretStr | None = None
     xrocket_token: SecretStr | None = None
     xrocket_testnet: bool = False

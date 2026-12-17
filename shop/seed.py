@@ -1,8 +1,6 @@
-import asyncio
 from datetime import timedelta
 
 from .config import settings
-from .db import engine, transaction
 from .finance import invoice, settle
 from .models import Config, Product, Promo, Review, Unit, User, now
 from .orders import complete, draft
@@ -86,13 +84,3 @@ def seed(db):
             personal=1,
             minimum=0,
         )
-
-
-async def main():
-    async with transaction() as db:
-        seed(db)
-    await engine.dispose()
-
-
-if __name__ == "__main__":
-    asyncio.run(main())

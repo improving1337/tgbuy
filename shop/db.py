@@ -1,6 +1,9 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from sqlalchemy import select, text
+from alembic import command
+from alembic.config import Config as MigrationConfig
+from sqlalchemy import event, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from .config import settings
@@ -39,6 +42,40 @@ tables = (
 )
 
 
+if engine.dialect.name == "sqlite":
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def sqlite_settings(connection, _):
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("PRAGMA busy_timeout=30000")
+
+
+async def migrate():
+    def upgrade(connection):
+        cfg = MigrationConfig()
+        cfg.set_main_option(
+            "script_location",
+            str(Path(__file__).with_name("migrations")).replace("%", "%%"),
+        )
+        cfg.attributes["connection"] = connection
+        command.upgrade(cfg, "head")
+
+    async with engine.begin() as conn:
+        if conn.dialect.name == "sqlite":
+            await conn.execute(text("BEGIN IMMEDIATE"))
+        await conn.run_sync(upgrade)
+
+
+@asynccontextmanager
+async def write_session():
+    async with sessions.begin() as session:
+        if session.get_bind().dialect.name == "sqlite":
+            await session.execute(text("BEGIN IMMEDIATE"))
+        else:
+            await session.execute(text("SELECT pg_advisory_xact_lock(749112)"))
+        yield session
+
+
 class Store:
     """Small demo dataset, one consistent snapshot per interaction."""
 
@@ -64,8 +101,7 @@ class Store:
 
 @asynccontextmanager
 async def transaction():
-    async with sessions.begin() as session:
-        await session.execute(text("SELECT pg_advisory_xact_lock(749112)"))
+    async with write_session() as session:
         db = Store()
         initial = {}
         for t in tables:

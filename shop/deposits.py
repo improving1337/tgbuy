@@ -81,7 +81,7 @@ async def synchronize(identifier, uid, action):
         result = await api.sync(bill, action)
     except GatewayError:
         result = None
-    async with db.sessions.begin() as session:
+    async with db.write_session() as session:
         row = await session.get(RocketInvoice, identifier, with_for_update=True)
         if row.status in FINAL:
             return True
