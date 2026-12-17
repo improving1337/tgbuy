@@ -108,28 +108,19 @@ def describe(action):
 
 def reason(action, back, text=None):
     preview = e(describe(action)[:2800])
-    if text is None:
-        return (
-            View()
-            .block(tr("Изменение"))
-            .note(preview)
-            .ask(
-                tr("Укажите причину (до 200 символов)."),
-                ["areason", action, back],
-                back,
-                ROOT,
-            )
-        )
-    if len(text) > 200:
-        raise ValueError
     return (
         View()
         .block(tr("Подтвердите изменение"))
         .note(preview)
-        .block(tr("Причина"))
-        .note(e(text))
-        .btn(tr("Подтвердить"), "aapply", action, back, text, icon="confirm")
-        .back("areason", action, back, cancel=ROOT)
+        .btn(
+            tr("Подтвердить"),
+            "aapply",
+            action,
+            back,
+            tr("Подтверждено администратором"),
+            icon="confirm",
+        )
+        .back(*back, cancel=ROOT)
     )
 
 
@@ -369,7 +360,7 @@ def manage(db, u, key, args, text):
                 tr("Подтверждённая покупка"), Покупатель=x.id, Пригласил=x.parent
             ).ask(
                 tr(
-                    "Только для проверенной покупки вне демокаталога. Введите уникальный номер заказа и оплаченную собственными средствами сумму в рублях через пробел."
+                    "Только для проверенной покупки вне каталога. Введите уникальный номер заказа и оплаченную собственными средствами сумму в рублях через пробел."
                 ),
                 [key, x.id],
                 ["auser", x.id],
@@ -457,13 +448,6 @@ def manage(db, u, key, args, text):
         if x.id > 0 and x.parent and x.parent > 0:
             v.btn(
                 tr("Подтвердить покупку приглашённого"), "areward", x.id, icon="group"
-            )
-        if x.legacy_demo:
-            v.block(
-                tr("Архив тестовых остатков"),
-                Основной=rub(x.legacy_demo["cash"]),
-                Реферальный=rub(x.legacy_demo["ref"]),
-                Бонусы=rub(x.legacy_demo["bonus"]),
             )
         if x.id != u.id:
             v.btn(

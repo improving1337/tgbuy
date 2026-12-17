@@ -44,6 +44,9 @@ def operations(db, u, k="all", i=0, admin=False):
     route = ["aops", u.id] if admin else ["ops"]
     v.btn(tr("Фильтр"), "afilter" if admin else "opfilter", u.id, icon="settings")
 
+    if not admin:
+        v.btn(tr("История счетов"), "xhistory", 0, icon="history")
+
     def line(x):
         sign = "+" if x.amount >= 0 else "−"
         ref = f" #{x.source}" if x.source else ""

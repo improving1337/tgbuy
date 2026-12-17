@@ -1,10 +1,10 @@
 from ..catalog import catalog, page, units
 from ..loyalty import completed, spent, tier
-from ..models import Order, Product
+from ..models import Order, Product, Unit
 from ..orders import checkout_funds, complete, draft
 from .base import View, b, date, e, number, on, pct, rub
 from .locale_ru import tr
-from .texts import DEMO, SORT, STATUS
+from .texts import SORT, STATUS
 
 
 def receipt(v, o):
@@ -20,8 +20,6 @@ def receipt(v, o):
         Дата=date(o.finished or o.date),
         Статус=tr("Ошибка оформления") if o.status == "error" else STATUS[o.status],
     )
-    if o.status == "done":
-        v.note(tr("Доставка смоделирована. Файлы не отправляются."))
     return v
 
 
@@ -155,12 +153,18 @@ def buy(db, u, key, args, text):
         return v.back("filters", cancel=["catalog"])
     if key == "history":
         return history(db, u, args[0] if args else 0)
-    if key in ("detail", "confirm", "cancelorder", "change"):
+    if key in ("detail", "download", "confirm", "cancelorder", "change"):
         oid, i = args
         o = db[Order][oid]
         if o.uid != u.id:
             raise ValueError
-        if key == "detail":
+        if key in ("detail", "download"):
+            if o.status == "done" and any(
+                x.delivery == o.id and x.archive for x in db.all(Unit)
+            ):
+                v.btn(tr("Получить ZIP"), "download", o.id, i, icon="item")
+                if key == "download":
+                    v.request = ["documents", o.id, None]
             return (
                 receipt(v, o)
                 .btn(tr("Поддержка"), "compose", 0, o.id, icon="support")
@@ -169,6 +173,8 @@ def buy(db, u, key, args, text):
         if key == "confirm":
             old = tier(db, u)[0]
             complete(db, u, o)
+            if o.status == "done":
+                v.request = ["documents", o.id, None]
             new = tier(db, u)[0]
             receipt(v, o)
             if new[1] > old[1]:
@@ -214,9 +220,13 @@ def buy(db, u, key, args, text):
             Цена_за_единицу=rub(p.price),
             Доступно=tr("{0} шт.", n),
         )
-        v.row(*(b(tr("{0} шт.", x), "quantity", pid, i, x) for x in (1, 3, 5))).btn(
-            tr("10 шт."), "quantity", pid, i, 10
-        )
+        if not n:
+            return v.note(STATUS["sold"]).back("catalog", i)
+        options = [x for x in (1, 2, 5, 10) if x < n] + [n]
+        width = 3 if len(options) == 5 else 4
+        for start in range(0, len(options), width):
+            group = options[start : start + width]
+            v.row(*(b(tr("{0} шт.", x), "quantity", pid, i, x) for x in group))
         return v.ask(
             tr("Введите количество или выберите вариант."),
             ["quantity", pid, i],
@@ -227,12 +237,7 @@ def buy(db, u, key, args, text):
     if o.status != "pending":
         receipt(v, o)
         if o.status == "short":
-            if db.cfg.get("wallet_testnet") is True:
-                v.btn(tr("Пополнить баланс"), "deposit", icon="wallet")
-            else:
-                v.note(
-                    tr("Для демозаказа нужны бонусы. Реальные средства не списываются.")
-                )
+            v.btn(tr("Пополнить баланс"), "deposit", icon="wallet")
     else:
         v.block(
             tr("Подтверждение заказа"),
@@ -245,7 +250,7 @@ def buy(db, u, key, args, text):
             tr("Баланс"),
             Доступно=rub(checkout_funds(db, u)),
             После_покупки=rub(checkout_funds(db, u) - o.amount),
-        ).note(DEMO)
+        )
         v.btn(tr("Подтвердить покупку"), "confirm", o.id, i, icon="confirm")
     return v.btn(tr("Изменить количество"), "change", o.id, i, icon="back").btn(
         tr("Отменить"), "cancelorder", o.id, i, icon="cancel"

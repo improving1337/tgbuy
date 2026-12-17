@@ -4,6 +4,9 @@ from .config import settings
 from .models import Audit, Config, Entry, Order, Payment, Product, Promo, Unit, User
 from .ui.texts import DEFAULTS, DESCRIPTION, LICENSE
 
+OLD_DESCRIPTION = "Демонстрационная коллекция авторских макетов для творческих проектов. Выдача архива имитируется."
+OLD_LICENSE = "Демо. Только ознакомление в магазине, без права распространения."
+
 
 def initialize(db):
     if not db[Config]:
@@ -51,6 +54,25 @@ def initialize(db):
     if settings.xrocket_token and "wallet_testnet" not in db.cfg:
         config.values = {**db.cfg, "wallet_testnet": settings.xrocket_testnet}
 
+    if not db.cfg.get("zip_checkout"):
+        updates = {}
+        for key, old, new in [
+            ("privacy", "Для работы демо", "Для работы магазина"),
+            ("returns", "вернуть тестовую сумму", "вернуть сумму покупки"),
+        ]:
+            if db.cfg.get(key) == DEFAULTS[key].replace(new, old):
+                updates[key] = DEFAULTS[key]
+        for user in db.all(User):
+            user.screen = {}
+        for order in db.all(Order):
+            if order.status == "pending":
+                order.status = "cancel"
+        for product in db.all(Product):
+            if product.description == OLD_DESCRIPTION:
+                product.description = DESCRIPTION
+            if product.license == OLD_LICENSE:
+                product.license = LICENSE
+        config.values = {**db.cfg, **updates, "zip_checkout": True}
     if not config.seeded:
         return
     # Match the original IDs AND contents, skipping stock and product edits.

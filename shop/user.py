@@ -12,7 +12,7 @@ def route(db, u, key, args, text, bot):
         return home(db)
     if (
         key
-        in "catalog filter limit reset filters sort history detail confirm cancelorder change card quantity".split()
+        in "catalog filter limit reset filters sort history detail download confirm cancelorder change card quantity".split()
     ):
         return buy(db, u, key, args, text)
     if (

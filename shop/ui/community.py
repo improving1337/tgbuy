@@ -77,11 +77,7 @@ def review(v, db, r):
 def community(db, u, key, args, text):
     v = View()
     if key == "info":
-        v.block(tr("Информация")).note(
-            tr(
-                "Демонстрационные материалы. Правила и политика не являются готовыми юридическими документами."
-            )
-        )
+        v.block(tr("Информация"))
         links = [b(label, "page", k, icon="info") for k, (label, _) in PAGES.items()]
         v.row(*links[:2]).row(*links[2:4]).row(links[4]).row(links[5])
         news = db.cfg["news"]
@@ -91,12 +87,7 @@ def community(db, u, key, args, text):
     if key == "news":
         return v.block(tr("Канал пока не подключён")).back("info")
     if key == "page":
-        return (
-            v.block(PAGES[args[0]][0])
-            .note(e(db.cfg[args[0]]))
-            .note(tr("Демонстрационный материал."))
-            .back("info")
-        )
+        return v.block(PAGES[args[0]][0]).note(e(db.cfg[args[0]])).back("info")
     if key == "help":
         v.block(tr("Поддержка")).note(e(db.cfg["contact"]))
         for i, label in enumerate(CATEGORIES):

@@ -42,8 +42,7 @@ def draft(db, u, p, n):
 
 
 def checkout_funds(db, u):
-    # A simulated delivery cannot consume real deposits or withdrawable rewards.
-    return u.total if db.cfg.get("wallet_testnet") is True else u.bonus
+    return u.total
 
 
 def check(db, u, p, o):
@@ -63,7 +62,7 @@ def complete(db, u, o):
     o.status = check(db, u, p, o)
     if o.status != "pending":
         return
-    o.cash = min(o.amount, u.cash) if db.cfg.get("wallet_testnet") is True else 0
+    o.cash = min(o.amount, u.cash)
     u.cash -= o.cash
     bonus = min(u.bonus, o.amount - o.cash)
     u.bonus -= bonus

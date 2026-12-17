@@ -4,8 +4,12 @@ from dataclasses import asdict
 from secrets import token_hex
 
 from aiogram import Dispatcher
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
-from aiogram.types import CallbackQuery, ErrorEvent, Message, Update
+from aiogram.exceptions import (
+    TelegramAPIError,
+    TelegramBadRequest,
+    TelegramForbiddenError,
+)
+from aiogram.types import CallbackQuery, ErrorEvent, InputMediaDocument, Message, Update
 
 from .config import settings
 from .controller import interact
@@ -13,7 +17,7 @@ from .db import transaction
 from .deposits import sync_payout, synchronize
 from .keyboards import inline_keyboard, reply_keyboard
 from .middleware import SerializeChat
-from .models import User
+from .models import Order, Unit, User
 from .ui.deposits import detail, payout_detail, preview
 from .ui.locale_ru import tr
 from .ui.texts import ERROR
@@ -39,6 +43,42 @@ async def deliver(msg, edit, screen, icons):
         except TelegramBadRequest:
             if not ids:
                 raise
+
+
+async def send_order(msg, uid, oid):
+    async with transaction() as db:
+        order = db[Order][oid]
+        if order.uid != uid or order.status != "done" or db[User][uid].blocked:
+            return
+        files = [
+            x.archive["file_id"]
+            for x in db.all(Unit)
+            if x.delivery == oid and x.archive
+        ]
+        if not files or len(files) != order.qty:
+            raise ValueError
+    try:
+        for i in range(0, len(files), 10):
+            group = files[i : i + 10]
+            caption = tr("Заказ #{0}", oid)
+            if len(group) == 1:
+                await msg.answer_document(group[0], caption=caption)
+            else:
+                await msg.answer_media_group(
+                    [
+                        InputMediaDocument(
+                            media=file, caption=caption if j == 0 else None
+                        )
+                        for j, file in enumerate(group)
+                    ]
+                )
+    except TelegramAPIError:
+        await msg.answer(
+            tr(
+                "Не удалось отправить все архивы заказа #{0}. Откройте «История покупок» → «Получить ZIP» или напишите в поддержку. Повторная выдача бесплатна.",
+                oid,
+            )
+        )
 
 
 async def handle(
@@ -92,6 +132,10 @@ async def handle(
         return
     while screen.get("request"):
         kind, identifier, action = screen["request"]
+        if kind == "documents":
+            await deliver(msg, cb, screen, icons)
+            await send_order(msg, user.id, identifier)
+            return
         if kind == "rate":
             try:
                 rate = await api.rub_rate()

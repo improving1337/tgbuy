@@ -23,7 +23,9 @@ def report(db, index=0, dashboard=False):
     total = sum(o.amount for o in sales)
     active = {p.id for p in db.all(Product) if p.status != "archive"}
     stock = [
-        x for x in db.all(Unit) if x.pid in active and not x.delivery and not x.retired
+        x
+        for x in db.all(Unit)
+        if x.pid in active and x.archive and not x.delivery and not x.retired
     ]
     v = View()
     if dashboard:

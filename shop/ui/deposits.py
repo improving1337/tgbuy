@@ -120,7 +120,7 @@ def payout_detail(db, u, pid, admin=False, failed=False):
         Статус=WITHDRAW[p.status],
     )
     if not p.reference:
-        v.note(tr("Архивная тестовая заявка."))
+        v.note(tr("Архивная заявка."))
     else:
         v.note(mode())
         if admin:
@@ -242,14 +242,18 @@ def deposits(db, u, key, args, text):
     v = View()
     c = db.cfg
     if key == "deposit":
-        v.block(tr("Пополнение баланса"), Основной_баланс=rub(u.cash), Валюта="RUB")
+        v.block(tr("Пополнение баланса")).note(
+            tr("Текущий баланс: <b>{0}</b>", rub(u.total))
+        )
         if available(db):
-            v.btn(f"{mode()} [{pct(c['fee'])}]", "xamount", icon="wallet")
+            v.note(
+                tr("Чтобы пополнить баланс, выберите способ оплаты из вариантов ниже.")
+            )
+            provider = mode() if settings.xrocket_testnet else "xRocket"
+            v.btn(f"{provider} [{c['fee'] / 100:g}%]", "xamount", icon="wallet")
         else:
             v.note(tr("Способы пополнения временно недоступны."))
-        return v.btn(tr("История счетов"), "xhistory", 0, icon="history").back(
-            "profile"
-        )
+        return v.btn(tr("Отмена"), "profile", icon="cancel")
     if key == "xhistory":
         v.block(tr("История счетов"))
 
@@ -312,7 +316,7 @@ def deposits(db, u, key, args, text):
             )
             v.note(
                 tr(
-                    "Зачисление в рублях. Комиссия включается в счёт. Вывод доступен только с реферального баланса. Демотовары не оплачиваются реальными средствами."
+                    "Зачисление в рублях. Комиссия включается в счёт. Вывод доступен только с реферального баланса."
                 )
             )
             for group in ((100, 250, 500), (1000, 2500, 5000)):

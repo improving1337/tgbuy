@@ -2,9 +2,7 @@ from dataclasses import dataclass, field
 from html import escape
 
 from ..catalog import page
-from ..config import settings
 from .locale_ru import tr
-from .texts import DEMO
 
 
 def e(x):
@@ -98,10 +96,4 @@ def home(db, new=False):
     v = View(reply=True).block((tr("Добро пожаловать в ") if new else "") + c["title"])
     if new:
         v.note(e(c["welcome"]))
-    return v.note(
-        tr(
-            "Каталог демонстрационный. Пополнения и выплаты через xRocket реальные. Учёт в рублях."
-        )
-        if settings.xrocket_token and not settings.xrocket_testnet
-        else DEMO
-    ).note(tr("Выберите раздел."))
+    return v.note(tr("Выберите раздел."))

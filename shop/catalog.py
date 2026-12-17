@@ -6,12 +6,16 @@ from .models import Product, Unit
 
 def units(db, p):
     return [
-        x for x in db.all(Unit) if x.pid == p.id and not x.delivery and not x.retired
+        x
+        for x in db.all(Unit)
+        if x.pid == p.id and x.archive and not x.delivery and not x.retired
     ]
 
 
 def catalog(db, f):
-    stock = Counter(x.pid for x in db.all(Unit) if not x.delivery and not x.retired)
+    stock = Counter(
+        x.pid for x in db.all(Unit) if x.archive and not x.delivery and not x.retired
+    )
     purchases = Counter(o.pid for o in completed(db))
     items = [
         p
