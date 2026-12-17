@@ -511,6 +511,8 @@ def manage(db, u, key, args, text):
         x = db[RocketInvoice][args[0]]
         if x.testnet != settings.xrocket_testnet:
             raise ValueError
+        if x.bank_error:
+            v.block("Banka Bot", Код_ошибки=x.bank_error)
         if x.status == "paid" and not x.credited_at and not x.rate:
             v.note(
                 tr(

@@ -1,7 +1,9 @@
-"""Banka Bot RUB payments. The merchant tariff adds the payer's fee."""
+"""Banka Bot RUB payments. Use the provider quote for the amount payable."""
 
 import asyncio
 import json
+import logging
+from dataclasses import dataclass
 from decimal import Decimal
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -15,6 +17,32 @@ from .xrocket import GatewayError, RemoteInvoice
 FEE = 8
 METHODS = ("sbp", "card")
 BASE = "https://api.banka.bot/v1/payments"
+
+
+@dataclass(frozen=True)
+class BankResult(RemoteInvoice):
+    total: int | None = None
+    error: str | None = None
+
+
+def rejection(status, body):
+    # Never persist raw gateway responses, credentials or payer details.
+    code = {401: "unauthorized", 403: "payments_closed"}.get(status, "invalid_request")
+    try:
+        data = json.loads(body)
+        error = data.get("error", data)
+        value = error.get("code") if isinstance(error, dict) else error
+        if value in (
+            "amount_not_supported",
+            "method_unavailable",
+            "payments_closed",
+            "unauthorized",
+            "invalid_request",
+        ):
+            code = value
+    except (ValueError, AttributeError):
+        pass
+    return BankResult(None, "cancelled", None, error=code)
 
 
 def enabled():
@@ -43,7 +71,14 @@ async def request(bill):
             verb, url, json=payload, headers=headers, allow_redirects=False
         ) as response:
             if verb == "POST" and response.status in (400, 401, 403):
-                return None
+                result = rejection(response.status, await response.text())
+                logging.warning(
+                    "Banka invoice #%s: HTTP %s, %s",
+                    bill.id,
+                    response.status,
+                    result.error,
+                )
+                return result
             if response.status != (201 if verb == "POST" else 200):
                 raise GatewayError
             return json.loads(await response.text(), parse_float=Decimal)
@@ -56,8 +91,8 @@ async def sync(bill, action):
         raise GatewayError
     try:
         data = await request(bill)
-        if data is None and not bill.provider_id:
-            return RemoteInvoice(None, "cancelled", None)
+        if isinstance(data, BankResult):
+            return data
         pid = str(UUID(data["payment_id"]))
         status = {
             "pending": "active",
@@ -75,18 +110,27 @@ async def sync(bill, action):
         ):
             raise GatewayError
         link = None
+        total = None
         if status in ("active", "paid"):
-            if Decimal(str(data["amount_total"])) * 100 != bill.cents:
-                # The link was never shown. Do not send an unexpected price.
-                if not bill.provider_id and status == "active":
-                    return RemoteInvoice(pid, "cancelled", None)
+            # Some tariffs charge the merchant. Missing totals on a later
+            # status response must not overwrite the original quote.
+            raw = data.get("amount_total")
+            value = (
+                Decimal(str(raw)) * 100
+                if raw is not None
+                else (bill.cents if bill.provider_id else bill.rubles * 100)
+            )
+            if not isinstance(value, int) and not value.is_finite():
                 raise GatewayError
+            if not bill.rubles * 100 <= value <= 10**12 or value != int(value):
+                raise GatewayError
+            total = int(value)
         if status == "active":
-            link = data["payment_url"]
+            link = data.get("payment_url") or bill.link
             parsed = urlsplit(link)
             if parsed.scheme != "https" or parsed.netloc != "pay.banka.bot":
                 raise GatewayError
-        return RemoteInvoice(pid, status, link)
+        return BankResult(pid, status, link, total=total)
     except (
         aiohttp.ClientError,
         asyncio.TimeoutError,

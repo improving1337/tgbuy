@@ -191,3 +191,4 @@ class RocketInvoice(Record):
     credited_at: Mapped[datetime | None] = col(default=None)
     method: Mapped[str] = col(default="xrocket")
     remind_at: Mapped[datetime | None] = col(default=None)
+    bank_error: Mapped[str | None] = col(default=None)

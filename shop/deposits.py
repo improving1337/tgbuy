@@ -125,6 +125,10 @@ async def synchronize(identifier, uid, action, bot=None):
             return True
         if row.status == "creating" and result.status == "cancelled":
             row.remind_at = None
+        if isinstance(result, banka.BankResult):
+            row.bank_error = result.error
+            if result.total is not None:
+                row.cents = result.total
         row.provider_id = result.provider_id
         row.status = result.status
         row.link = result.link

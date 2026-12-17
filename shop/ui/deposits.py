@@ -45,8 +45,32 @@ def reminder(bill):
     )
 
 
+BANK_ERRORS = {
+    "amount_not_supported": tr("Сумма вне лимитов Banka Bot. Введите другую сумму."),
+    "method_unavailable": tr(
+        "Banka Bot не поддерживает этот способ для выбранной суммы или магазина. Выберите другой способ."
+    ),
+    "unauthorized": tr(
+        "Banka Bot отклонил авторизацию магазина. Сообщите в поддержку."
+    ),
+    "payments_closed": tr(
+        "Banka Bot отключил приём платежей для магазина. Выберите другой способ."
+    ),
+    "invalid_request": tr(
+        "Banka Bot отклонил запрос на создание счёта. Сообщите номер счёта поддержке."
+    ),
+}
+
+
 def bank_detail(u, item, failed):
     v = View()
+    if item.bank_error:
+        return (
+            v.block(tr("Счёт #{0} не создан", item.id))
+            .note(BANK_ERRORS[item.bank_error])
+            .btn(tr("Пополнить баланс"), "deposit", icon="wallet")
+            .btn(tr("Поддержка"), "help", icon="support")
+        )
     if item.status == "active":
         v.block(tr("Платёж создан!")).note(
             tr(
@@ -62,6 +86,13 @@ def bank_detail(u, item, failed):
                 rub(item.rubles),
             )
         )
+        if item.cents != item.rubles * (100 + banka.FEE):
+            v.note(
+                tr(
+                    "Комиссия по счёту Banka Bot: <b>{0}</b>. Проверьте итог перед оплатой.",
+                    bank_total(item.cents - item.rubles * 100),
+                )
+            )
         if not failed:
             v.btn(tr("Оплатить"), "url", item.link, icon="wallet")
     else:
@@ -80,9 +111,9 @@ def bank_detail(u, item, failed):
             )
         elif item.status in ("cancelled", "expired"):
             v.note(
-                tr(
-                    "Счёт недоступен. Проверьте сумму или выберите другой способ оплаты."
-                )
+                tr("Срок оплаты истёк. Создайте новый счёт.")
+                if item.status == "expired"
+                else tr("Счёт отменён. Создайте новый счёт.")
             ).btn(tr("Пополнить баланс"), "deposit", icon="wallet")
     if failed:
         v.note(tr("Не удалось проверить статус. Повторите проверку позже."))
@@ -356,7 +387,7 @@ def deposits(db, u, key, args, text):
                     v.row(*buttons)
             return v.ask(
                 tr(
-                    "Введите сумму зачисления в целых рублях. Комиссия добавится к сумме оплаты."
+                    "Введите сумму зачисления в целых рублях. Точную сумму с комиссией покажем перед оплатой."
                 ),
                 [key, method],
                 ["deposit"],
