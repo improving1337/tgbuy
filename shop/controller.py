@@ -28,7 +28,18 @@ def target(screen, message, callback):
     return ["home"], None
 
 
-def interact(db, uid, name, message, callback, admins, bot, update=0, files=None):
+def interact(
+    db,
+    uid,
+    name,
+    message,
+    callback,
+    admins,
+    bot,
+    update=0,
+    files=None,
+    display_name=None,
+):
     new = uid not in db[User]
     if new:
         parent = None
@@ -65,8 +76,8 @@ def interact(db, uid, name, message, callback, admins, bot, update=0, files=None
     if key == "aapply" and u.screen.get("revision") != max(db[Audit], default=0):
         return None, STALE
     try:
-        if key == "start":
-            v = home(db, new)
+        if key in ("start", "home"):
+            v = home(db, u, display_name or name)
         elif key.startswith("a"):
             v = manage(db, u, key, args, text)
         else:

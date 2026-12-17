@@ -119,6 +119,7 @@ async def handle(
             bot_name,
             event_update.update_id,
             files=files,
+            display_name=user.full_name,
         )
         icons = db.cfg["icons"]
         active = db[User][user.id].panels.get(str(msg.chat.id), 0) if cb or menu else 0

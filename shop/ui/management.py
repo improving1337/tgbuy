@@ -721,7 +721,9 @@ def manage(db, u, key, args, text):
             ).back(*back)
         if text is None:
             hint = {
-                "news": tr("Ссылка https://t.me/имя или - для удаления."),
+                "news": tr(
+                    "Введите ссылку на канал или «-», чтобы вернуть https://t.me/tgbuyinfo."
+                ),
                 "icons": tr(
                     "По одному ключу на строку, например cart=ID. Для удаления cart=-. Нужны проверенные ID TgAndroidIcons."
                 ),

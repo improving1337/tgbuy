@@ -12,6 +12,13 @@ def initialize(db):
     if not db[Config]:
         db.add(Config, values={**DEFAULTS, "icons": settings.emoji_ids})
     config = db[Config][1]
+    if not db.cfg.get("news"):
+        config.values = {**db.cfg, "news": DEFAULTS["news"]}
+    if (
+        db.cfg.get("welcome")
+        == "Цифровые материалы для ваших проектов. Выберите товар, изучите лицензию и проверьте персональную скидку."
+    ):
+        config.values = {**db.cfg, "welcome": DEFAULTS["welcome"]}
     # The old wallet contained only simulated RUB. Keep its exact snapshot
     # and every original order/entry, but never let test rewards fund payouts.
     if "wallet_version" not in db.cfg:

@@ -107,9 +107,16 @@ class View:
         )
 
 
-def home(db, new=False):
-    c = db.cfg
-    v = View(reply=True).block((tr("Добро пожаловать в ") if new else "") + c["title"])
-    if new:
-        v.note(e(c["welcome"]))
-    return v.note(tr("Выберите раздел."))
+def home(db, user, display_name):
+    return (
+        View(reply=True)
+        .note(
+            tr(
+                "👋 {0}, добро пожаловать в <b>{1}</b>",
+                e(display_name),
+                e(db.cfg["title"]),
+            )
+        )
+        .note(tr("Баланс: <b>{0}</b>", rub(user.total)))
+        .note(e(db.cfg["welcome"]))
+    )

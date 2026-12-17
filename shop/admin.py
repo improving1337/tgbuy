@@ -80,7 +80,7 @@ def setting(c, k, s):
         return values
     if k == "news":
         if s == "-":
-            return ""
+            return DEFAULTS["news"]
         if not re.fullmatch(r"https://t\.me/[a-zA-Z0-9_]{5,32}", s):
             raise ValueError
     if len(s) > (2500 if k in PAGES else 50 if k == "title" else 800):

@@ -79,7 +79,7 @@ def buy(db, u, key, args, text):
                 "card",
                 p.id,
                 i,
-                icon="cart",
+                icon="product_row",
             ),
         )
     if key == "filter":

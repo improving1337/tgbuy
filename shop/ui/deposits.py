@@ -365,7 +365,9 @@ def deposits(db, u, key, args, text):
                     f"{METHOD[method]} [{banka.FEE}%]", "xbank", method, icon="wallet"
                 )
         if not v.rows:
-            v.note(tr("Способы пополнения временно недоступны."))
+            v.note(tr("Способы пополнения временно недоступны.")).btn(
+                tr("Связаться с поддержкой"), "help", icon="support"
+            )
         return v.btn(tr("Отмена"), "profile", icon="cancel")
     if key == "xbank":
         method, *choice = args

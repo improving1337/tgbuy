@@ -65,11 +65,9 @@ FIELDS = dict(
 )
 DEFAULTS = dict(
     title=tr("Контур"),
-    welcome=tr(
-        "Цифровые материалы для ваших проектов. Выберите товар, изучите лицензию и проверьте персональную скидку."
-    ),
+    welcome=tr("Для покупки товаров используйте кнопки ниже."),
     contact=tr("Создайте обращение ниже."),
-    news="",
+    news="https://t.me/tgbuyinfo",
     tiers=DISCOUNTS,
     refs=REFERRALS,
     rocket=True,

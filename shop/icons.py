@@ -3,7 +3,7 @@ import re
 from .ui.locale_ru import tr
 
 ICONS = dict(
-    cart=tr("Корзина"),
+    cart=tr("Каталог"),
     user=tr("Пользователь"),
     info=tr("Информация"),
     support=tr("Наушники"),
@@ -29,6 +29,7 @@ MENU_ICONS = ["cart", "user", "group", "star", "info", "support"]
 
 # TgAndroidIcons. The character is also Telegram's accessible fallback.
 PREMIUM = {
+    "👋": "5798587088077066898",
     "🏠": "5967822972931542886",
     "⬅️": "5877536313623711363",
     "➡️": "5877468380125990242",
@@ -49,7 +50,7 @@ PREMIUM = {
     "🎁": "5875180111744995604",
 }
 SYMBOL = dict(
-    cart="🎁",
+    cart="📋",
     user="🏠",
     group="📢",
     star="✏️",
@@ -142,6 +143,8 @@ def render(text, premium=True):
 
 
 def button(label, key, route, overrides, premium):
+    if key == "product_row":
+        return {"text": label}
     glyph = next((x for x in GLYPHS if label.startswith(x)), None)
     clean = label[len(glyph) :].lstrip() if glyph else label
     if not clean:

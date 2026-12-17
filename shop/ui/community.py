@@ -2,7 +2,7 @@ from ..loyalty import completed
 from ..models import Order, Review, Ticket, User, now
 from .base import View, b, date, e
 from .locale_ru import tr
-from .texts import CATEGORIES, PAGES, STATUS
+from .texts import CATEGORIES, DEFAULTS, PAGES, STATUS
 
 
 def thread(db, u, tid, i=0, admin=False):
@@ -76,7 +76,7 @@ def review(v, db, r):
 
 def community(db, u, key, args, text):
     v = View()
-    if key == "info":
+    if key in ("info", "news"):
         v.block(tr("Информация")).note(
             tr("Здесь собраны инструкции, правила магазина и ответы на частые вопросы.")
         )
@@ -85,12 +85,10 @@ def community(db, u, key, args, text):
             for k, (label, _) in PAGES.items()
         ]
         v.row(*links[:2]).row(*links[2:4]).row(links[4]).row(links[5])
-        news = db.cfg["news"]
-        return v.btn(
-            tr("Канал с новостями"), *(["url", news] if news else ["news"]), icon="news"
-        ).btn(tr("Связаться с поддержкой"), "help", icon="support")
-    if key == "news":
-        return v.block(tr("Канал пока не подключён")).back("info")
+        news = db.cfg.get("news") or DEFAULTS["news"]
+        return v.btn(tr("Канал с новостями"), "url", news, icon="news").btn(
+            tr("Связаться с поддержкой"), "help", icon="support"
+        )
     if key == "page":
         return v.block(PAGES[args[0]][0]).note(e(db.cfg[args[0]])).back("info")
     if key == "help":
@@ -168,7 +166,11 @@ def community(db, u, key, args, text):
     if key == "write":
         v.block(tr("Выберите завершённый заказ"))
         if not available:
-            v.note(tr("Для отзыва нужен завершённый заказ без отзыва."))
+            return (
+                v.note(tr("Для отзыва нужен завершённый заказ без отзыва."))
+                .btn(tr("Купить товары"), "catalog", 0, icon="cart")
+                .back("reviews")
+            )
         return v.paginate(
             available,
             args[0],
