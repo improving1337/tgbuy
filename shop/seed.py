@@ -1,16 +1,59 @@
-from datetime import timedelta
+"""Initialize store settings and retire the original catalog once on upgrade."""
 
 from .config import settings
-from .finance import invoice, settle
-from .models import Config, Product, Promo, Review, Unit, User, now
-from .orders import complete, draft
+from .models import Audit, Config, Entry, Order, Payment, Product, Promo, Unit, User
 from .ui.texts import DEFAULTS, DESCRIPTION, LICENSE
 
 
-def seed(db):
-    if db[Config]:
+def initialize(db):
+    if not db[Config]:
+        db.add(Config, values={**DEFAULTS, "icons": settings.emoji_ids})
+    config = db[Config][1]
+    # The old wallet contained only simulated RUB. Keep its exact snapshot
+    # and every original order/entry, but never let test rewards fund payouts.
+    if "wallet_version" not in db.cfg:
+        for u in db.all(User):
+            u.legacy_demo = dict(cash=u.cash, bonus=u.bonus, ref=u.ref, debt=u.debt)
+            u.cash = u.bonus = u.ref = u.debt = 0
+            u.screen = {}
+        for p in db.all(Payment):
+            if p.status in ("waiting", "processing"):
+                p.status = "cancel"
+        for o in db.all(Order):
+            if o.status == "pending":
+                o.status = "cancel"
+        if config.seeded:
+            for i, name in enumerate(("DEMO100", "FIRST10", "MINUS50"), 1):
+                promo = db[Promo].get(i)
+                if (
+                    promo
+                    and promo.name == name
+                    and not any(
+                        a.action in ("toggle", "promo")
+                        and a.details.get("args", [0])[0] == i
+                        for a in db.all(Audit)
+                    )
+                ):
+                    promo.active = False
+        config.values = {
+            **db.cfg,
+            "wallet_version": 1,
+            "last_demo_order": max(db[Order], default=0),
+            "last_demo_entry": max(db[Entry], default=0),
+        }
+    if (
+        "wallet_testnet" in db.cfg
+        and db.cfg["wallet_testnet"] != settings.xrocket_testnet
+    ):
+        raise SystemExit(
+            "Для тестовой и основной сети используйте разные базы данных. Проверьте DATABASE_URL и XROCKET_TESTNET."
+        )
+    if settings.xrocket_token and "wallet_testnet" not in db.cfg:
+        config.values = {**db.cfg, "wallet_testnet": settings.xrocket_testnet}
+
+    if not config.seeded:
         return
-    db.add(Config, values={**DEFAULTS, "icons": settings.emoji_ids}, seeded=True)
+    # Match the original IDs AND contents, skipping stock and product edits.
     names = [
         "Premium Design Pack",
         "Creator Templates",
@@ -37,50 +80,27 @@ def seed(db):
         "Spring Palette",
         "Winter Palette",
     ]
+    edited = {
+        a.details["args"][0]
+        for a in db.all(Audit)
+        if a.action in ("product", "batch") and a.details.get("args")
+    }
     for i, name in enumerate(names):
-        p = db.add(
-            Product,
-            name=name,
-            price=[150, 250, 100, 350][i % 4] + 50 * (i // 4),
-            description=DESCRIPTION,
-            license=LICENSE,
-        )
-        for _ in range(
-            ([15, 32, 8, 16][i] if i < 4 else (0 if i == 23 else i % 10 + 1))
-            + max(4 - i, 0)
+        p = db[Product].get(i + 1)
+        if not p or p.id in edited or p.status != "visible":
+            continue
+        if (p.name, p.price, p.description, p.license, p.format) != (
+            name,
+            [150, 250, 100, 350][i % 4] + 50 * (i // 4),
+            DESCRIPTION,
+            LICENSE,
+            "ZIP",
         ):
-            db.add(Unit, pid=p.id)
-    parent = db.add(User, id=-10, name="demo_studio")
-    for i in range(4):
-        u = db.add(User, id=-i - 1, name=f"demo_artist_{i + 1}", parent=parent.id)
-        settle(db, u, invoice(db, u, 500), "paid")
-        for j in range(4 - i):
-            o = draft(db, u, db[Product][j + 1], 1)
-            complete(db, u, o)
-        db.add(
-            Review,
-            oid=o.id,
-            rating=4 if i == 1 else 5,
-            body=[
-                "Удобные сетки для первых эскизов.",
-                "Хотелось бы больше цветовых вариантов.",
-                "Понравилась структура шаблонов.",
-                "Хорошая подборка для макетов.",
-            ][i],
-            status="approved",
-        )
-    for name, kind, value in [
-        ("DEMO100", "bonus", 100),
-        ("FIRST10", "percent", 10),
-        ("MINUS50", "fixed", 50),
-    ]:
-        db.add(
-            Promo,
-            name=name,
-            kind=kind,
-            value=value,
-            expires=now() + timedelta(days=365),
-            limit=500,
-            personal=1,
-            minimum=0,
-        )
+            continue
+        original = (
+            [15, 32, 8, 16][i] if i < 4 else (0 if i == 23 else i % 10 + 1)
+        ) + max(4 - i, 0)
+        stock = [x for x in db.all(Unit) if x.pid == p.id]
+        if len(stock) == original and not any(x.retired for x in stock):
+            p.status = "archive"
+    config.seeded = False

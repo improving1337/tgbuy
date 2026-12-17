@@ -6,7 +6,7 @@ from .ui.deposits import deposits
 
 
 def route(db, u, key, args, text, bot):
-    if key.startswith("x"):
+    if key.startswith("x") or key in ("deposit", "withdraw"):
         return deposits(db, u, key, args, text)
     if key == "home":
         return home(db)

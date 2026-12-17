@@ -12,7 +12,7 @@ from shop.bot import dispatcher
 from shop.config import settings
 from shop.db import engine, migrate, transaction
 from shop.deposits import poll_deposits
-from shop.seed import seed
+from shop.seed import initialize
 
 
 async def main():
@@ -37,7 +37,7 @@ async def main():
             await redis.ping()
         await migrate()
         async with transaction() as store:
-            seed(store)
+            initialize(store)
         bot_name = (await bot.me()).username
         poller = (
             asyncio.create_task(poll_deposits()) if settings.xrocket_token else None

@@ -1,4 +1,4 @@
-"""Reconcile xRocket outside the store snapshot and never mutate demo balances."""
+"""One ledger posting per verified invoice. Ambiguous payouts stay reserved."""
 
 import asyncio
 import logging
@@ -9,7 +9,8 @@ from sqlalchemy import select
 
 from . import db
 from .config import settings
-from .models import RocketInvoice, now
+from .finance import converted, from_usdt, log, quote, release
+from .models import Payment, RocketInvoice, User, now
 from .xrocket import FINAL, PENDING, GatewayError, api
 
 
@@ -21,16 +22,22 @@ def invoices(store, user):
     ]
 
 
-def balance(store, user):
-    return sum(x.cents for x in invoices(store, user) if x.status == "paid")
-
-
-def create(store, user, cents):
+def create(store, user, rubles, rate, fee, exact_cents=None):
+    c = store.cfg
     if (
         not settings.xrocket_token
-        or not store.cfg["rocket"]
-        or not 100 <= cents <= 100000
+        or not c["rocket"]
+        or not c["low"] <= rubles <= c["high"]
     ):
+        raise ValueError
+    if exact_cents is not None:
+        cents = exact_cents
+        net, current_fee = from_usdt(c, cents, rate)
+        if net != rubles:
+            raise ValueError
+    else:
+        current_fee, cents = quote(c, rubles, rate)
+    if current_fee != fee:
         raise ValueError
     recent = [
         x for x in invoices(store, user) if x.date > now() - timedelta(minutes=15)
@@ -43,21 +50,32 @@ def create(store, user, cents):
         reference=uuid4().hex,
         testnet=settings.xrocket_testnet,
         cents=cents,
+        rubles=rubles,
+        fee_rub=fee,
+        rate=rate,
     )
 
 
-def reconcile(bill, result):
-    if bill.status in FINAL:
-        return
-    if bill.provider_id and bill.provider_id != result.provider_id:
-        raise GatewayError
-    if bill.status == "partially_paid" and result.status == "active":
-        return
-    bill.provider_id = result.provider_id
-    bill.status = result.status
-    bill.link = result.link
-    if result.status == "paid":
-        bill.paid_at = now()
+def credit(store, bill, legacy_rate=None):
+    if (
+        bill.status != "paid"
+        or not bill.provider_id
+        or bill.testnet != settings.xrocket_testnet
+        or bill.credited_at
+    ):
+        raise ValueError
+    if not bill.rate:
+        if not legacy_rate:
+            raise ValueError
+        bill.rate = legacy_rate
+        bill.rubles = converted(bill.cents, legacy_rate)
+        bill.fee_rub = 0
+    if not bill.rubles or bill.rubles < 1:
+        raise ValueError
+    buyer = store[User][bill.uid]
+    buyer.cash += bill.rubles
+    log(store, buyer, "deposit", bill.rubles, bill.id)
+    bill.credited_at = now()
 
 
 async def synchronize(identifier, uid, action):
@@ -69,26 +87,56 @@ async def synchronize(identifier, uid, action):
             return True
         if action == "create" and bill.status != "creating":
             raise GatewayError
-        if (
-            action == "check"
-            and bill.checked_at
-            and now() - bill.checked_at < timedelta(seconds=3)
-        ):
-            return True
-    # The reference was committed before the POST. On ambiguous failures,
-    # retry only a GET by that same reference, never create a second invoice.
     try:
         result = await api.sync(bill, action)
     except GatewayError:
         result = None
-    async with db.write_session() as session:
-        row = await session.get(RocketInvoice, identifier, with_for_update=True)
+    async with db.transaction() as store:
+        row = store[RocketInvoice][identifier]
         if row.status in FINAL:
             return True
         row.checked_at = now()
-        if result is not None:
-            reconcile(row, result)
-    return result is not None
+        if result is None:
+            return False
+        if row.provider_id and row.provider_id != result.provider_id:
+            return False
+        if row.status == "partially_paid" and result.status == "active":
+            return True
+        row.provider_id = result.provider_id
+        row.status = result.status
+        row.link = result.link
+        if row.status == "paid":
+            row.paid_at = now()
+            if row.rate:
+                credit(store, row)
+    return True
+
+
+async def sync_payout(pid, submit=False):
+    async with db.sessions() as session:
+        p = await session.get(Payment, pid)
+        if p.status != "sending":
+            return True
+    try:
+        result = await api.payout(p, submit)
+    except GatewayError:
+        result = None
+    async with db.transaction() as store:
+        row = store[Payment][pid]
+        if row.status != "sending":
+            return True
+        row.checked_at = now()
+        if result is None:
+            return False
+        remote, status = result
+        if row.provider_id and row.provider_id != remote:
+            return False
+        row.provider_id = remote
+        if status == "finished":
+            row.status = "paid"
+        elif status == "failed":
+            release(store, row, "failed")
+    return True
 
 
 async def poll_deposits():
@@ -113,6 +161,21 @@ async def poll_deposits():
                     .limit(10)
                 )
                 batch = (await session.execute(stmt)).all()
+                payouts = list(
+                    await session.scalars(
+                        select(Payment.id)
+                        .where(
+                            Payment.status == "sending",
+                            Payment.testnet == settings.xrocket_testnet,
+                            Payment.checked_at < cutoff,
+                        )
+                        .order_by(Payment.checked_at)
+                        .limit(10)
+                    )
+                )
+            for pid in payouts:
+                await sync_payout(pid)
+                await asyncio.sleep(1)
             for identifier, uid in batch:
                 await synchronize(identifier, uid, "check")
                 await asyncio.sleep(1)

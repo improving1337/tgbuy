@@ -1,4 +1,4 @@
-"""xRocket Pay API (Current). No transfers, payouts or client-supplied payment statuses."""
+"""xRocket Pay API (Current). Only the provider can settle a payment."""
 
 import re
 import time
@@ -18,16 +18,6 @@ FINAL = ("paid", "expired", "cancelled")
 
 class GatewayError(Exception):
     """Never include request headers, payment links or upstream bodies in errors."""
-
-
-def parse_amount(value: str) -> int:
-    raw = value.strip().replace(",", ".")
-    if not re.fullmatch(r"[0-9]{1,5}(?:\.[0-9]{1,2})?", raw):
-        raise ValueError
-    cents = int(Decimal(raw) * 100)
-    if not 100 <= cents <= 100000:
-        raise ValueError
-    return cents
 
 
 def amount(cents: int) -> str:
@@ -110,6 +100,71 @@ class RocketPay:
                         return await response.json()
         except (TimeoutError, aiohttp.ClientError, ValueError):
             raise GatewayError from None
+
+    async def rub_rate(self):
+        rows = await self.request(
+            "GET", "/rates", params={"base": "RUB", "assets": "USDT"}
+        )
+        if isinstance(rows, list):
+            for row in rows:
+                if isinstance(row, dict) and row.get("currency") == "USDT":
+                    price = row.get("rate")
+                    if (
+                        isinstance(price, str)
+                        and re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,18})?", price)
+                        and Decimal(price) > 0
+                    ):
+                        return price
+        raise GatewayError
+
+    async def payout(self, p, submit=False):
+        if (
+            not p.reference
+            or p.uid <= 0
+            or p.testnet != settings.xrocket_testnet
+            or p.status != "sending"
+        ):
+            raise GatewayError
+        params = {"clientPayoutId": p.reference}
+        if submit:
+            result = await self.request(
+                "POST",
+                "/payouts",
+                json={
+                    **params,
+                    "asset": "USDT",
+                    "amount": amount(p.cents),
+                    "target": str(p.uid),
+                    "targetType": "telegram_user_id",
+                },
+            )
+        else:
+            result = await self.request("GET", "/payout", params=params)
+        if not isinstance(result, dict):
+            raise GatewayError
+        target_type = result.get("targetType")
+        # xRocket can return its own resolved user_id in place of a Telegram ID.
+        remote = result.get("payoutId")
+        value = result.get("amount")
+        if (
+            result.get("clientPayoutId") != p.reference
+            or result.get("asset") != "USDT"
+            or not isinstance(remote, str)
+            or not remote
+            or (p.provider_id and p.provider_id != remote)
+            or not isinstance(value, str)
+            or not re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,18})?", value)
+            or Decimal(value) != Decimal(amount(p.cents))
+            or result.get("status") not in ("pending", "finished", "failed")
+            or target_type not in ("user_id", "telegram_user_id")
+            or not str(result.get("target", "")).isdecimal()
+            or (
+                target_type == "telegram_user_id"
+                and str(result["target"]) != str(p.uid)
+            )
+        ):
+            raise GatewayError
+        return remote, result["status"]
 
     async def sync(self, bill, action="check"):
         if bill.testnet != settings.xrocket_testnet:

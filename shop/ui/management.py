@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from ..admin import apply, promo_values, setting
+from ..admin import apply, promo_values, setting, verified_reward
 from ..catalog import units
 from ..config import settings
 from ..icons import ICONS
@@ -22,7 +22,7 @@ from .account import operations, opfilter, referral_stats
 from .base import View, b, date, e, number, on, pct, rub
 from .buy import history, receipt
 from .community import respond, review, thread
-from .deposits import STATES, mode, usdt
+from .deposits import STATES, mode, payout_detail, rate_text, usdt
 from .locale_ru import tr
 from .reports import report
 from .texts import FIELDS, OP, PAGES, STATUS, TYPES, WITHDRAW
@@ -37,6 +37,9 @@ PROPS = dict(
 )
 ROOT = ["admin"]
 ACTIONS = dict(
+    convert=tr("Зачислить старый счёт"),
+    pay=tr("Выплатить через xRocket"),
+    reward=tr("Подтвердить реферальное начисление"),
     batch=tr("Добавить партию"),
     product=tr("Изменить товар"),
     setting=tr("Изменить настройку"),
@@ -62,6 +65,19 @@ def listing(v, title, items, i, route, render):
 def describe(action):
     kind, *a = action
     title = ACTIONS[kind]
+    if kind == "pay":
+        return f"{title} #{a[0]} · Telegram ID {a[1]} · {rub(a[2])} → {usdt(a[3])}"
+    if kind == "reward":
+        return tr(
+            "Заказ {0} · Покупатель {1} · Оплачено {2} · Начислить {3} пользователю {4}",
+            a[0],
+            a[1],
+            rub(a[2]),
+            rub(a[4]),
+            a[3],
+        )
+    if kind == "convert":
+        return f"{title} #{a[0]} · Telegram ID {a[1]} · {rate_text(a[2])} · {rub(a[3])}"
     if kind == "setting":
         k, s = a
         return (
@@ -133,7 +149,7 @@ def batch(db, key, args, text):
         return (
             v.block(tr("Выберите позицию"))
             .paginate(
-                list(db.all(Product)),
+                [p for p in db.all(Product) if p.status != "archive"],
                 args[0],
                 ["achoose"],
                 lambda p: v.btn(p.name, "aprice", p.id, p.name, 0),
@@ -250,6 +266,9 @@ def manage(db, u, key, args, text):
     if key == "aapply":
         action, back, why = args
         apply(db, u, action, why)
+        if action[0] == "pay":
+            v.request = ["payout", action[1], "submit"]
+            return v.block(tr("Запрос в xRocket")).back("apayments", 0)
         if action[0] == "batch":
             back = ["aproducts", 0]
         if action[0] == "promo":
@@ -261,11 +280,18 @@ def manage(db, u, key, args, text):
         )
     if key in ("abatch", "achoose", "anew", "aprice", "aunits", "apreview"):
         return batch(db, key, args, text)
-    if key == "aproducts":
+    if key in ("aproducts", "aarchive"):
+        archived = key == "aarchive"
+        if not archived:
+            v.btn(tr("Добавить товары"), "abatch", icon="plus")
+            if any(p.status == "archive" for p in db.all(Product)):
+                v.btn(tr("Архив"), "aarchive", 0, icon="history")
+        else:
+            v.btn(tr("Товары"), "aproducts", 0, icon="back")
         return listing(
             v,
-            tr("Товары"),
-            db.all(Product),
+            tr("Архив") if archived else tr("Товары"),
+            [p for p in db.all(Product) if (p.status == "archive") == archived],
             args[0],
             [key],
             lambda p: v.btn(f"{p.name} · {STATUS[p.status]}", "aproduct", p.id),
@@ -328,12 +354,29 @@ def manage(db, u, key, args, text):
             if state != p.status:
                 v.btn(label, "areason", ["product", p.id, "status", state], back)
         return v.back("aproducts", 0)
+    if key == "areward":
+        x = db[User][args[0]]
+        if text is None:
+            return v.block(
+                tr("Подтверждённая покупка"), Покупатель=x.id, Пригласил=x.parent
+            ).ask(
+                tr(
+                    "Только для проверенной покупки вне демокаталога. Введите уникальный номер заказа и оплаченную собственными средствами сумму в рублях через пробел."
+                ),
+                [key, x.id],
+                ["auser", x.id],
+                ROOT,
+            )
+        order_id, paid = text.split(maxsplit=1)
+        return reason(
+            ["reward", *verified_reward(db, x, order_id, number(paid))], ["auser", x.id]
+        )
     if key == "ausers":
         v.btn(tr("Поиск по ID или никнейму"), "asearch", icon="search")
         return listing(
             v,
             tr("Пользователи"),
-            db.all(User),
+            [user for user in db.all(User) if user.id > 0],
             args[0],
             [key],
             lambda x: v.btn(f"{x.name} · {x.id}", "auser", x.id, icon="user"),
@@ -400,9 +443,20 @@ def manage(db, u, key, args, text):
         v.row(
             b(tr("История заказов"), "auserorders", x.id, 0, icon="history"),
             b(tr("История операций"), "aops", x.id, icon="history"),
-        ).btn(tr("Изменить тестовый баланс"), "abalance", x.id, icon="wallet").btn(
+        ).btn(tr("Изменить основной баланс"), "abalance", x.id, icon="wallet").btn(
             tr("Реферальная статистика"), "arefs", x.id, icon="group"
         )
+        if x.id > 0 and x.parent and x.parent > 0:
+            v.btn(
+                tr("Подтвердить покупку приглашённого"), "areward", x.id, icon="group"
+            )
+        if x.legacy_demo:
+            v.block(
+                tr("Архив тестовых остатков"),
+                Основной=rub(x.legacy_demo["cash"]),
+                Реферальный=rub(x.legacy_demo["ref"]),
+                Бонусы=rub(x.legacy_demo["bonus"]),
+            )
         if x.id != u.id:
             v.btn(
                 tr("Разблокировать") if x.blocked else tr("Заблокировать"),
@@ -416,7 +470,7 @@ def manage(db, u, key, args, text):
         return listing(
             v,
             tr("Заказы"),
-            db.all(Order),
+            [o for o in db.all(Order) if o.uid > 0],
             args[0],
             [key],
             lambda o: v.btn(
@@ -429,7 +483,7 @@ def manage(db, u, key, args, text):
     if key == "aorder":
         o = db[Order][args[0]]
         receipt(v, o).btn(tr("Покупатель"), "auser", o.uid, icon="user")
-        if o.status == "done":
+        if o.status == "done" and o.id > db.cfg.get("last_demo_order", 0):
             v.btn(
                 tr("Оформить возврат"),
                 "areason",
@@ -442,26 +496,37 @@ def manage(db, u, key, args, text):
         rows = [
             x for x in db.all(RocketInvoice) if x.testnet == settings.xrocket_testnet
         ]
-        v.block(
-            mode(), Зачислено=usdt(sum(x.cents for x in rows if x.status == "paid"))
-        )
+        v.block(mode(), Зачислено=rub(sum(x.rubles for x in rows if x.credited_at)))
         return listing(
             v,
-            tr("Счета xRocket · USDT"),
+            tr("Счета xRocket"),
             rows,
             args[0],
             [key],
             lambda x: v.btn(
-                f"#{x.id} · {usdt(x.cents)} · {STATES[x.status]}", "axinvoice", x.id
+                f"#{x.id} · {rub(x.rubles) if x.rubles else usdt(x.cents)} · {STATES[x.status]}",
+                "axinvoice",
+                x.id,
             ),
         )
+    if key == "axconvert":
+        v.request = ["rate", "legacy", args[0]]
+        return v.block(tr("Запрос в xRocket")).back("axinvoice", args[0])
     if key == "axinvoice":
         x = db[RocketInvoice][args[0]]
         if x.testnet != settings.xrocket_testnet:
             raise ValueError
+        if x.status == "paid" and not x.credited_at and not x.rate:
+            v.note(
+                tr(
+                    "Старый счёт без курса. Подтвердите пересчёт по текущему курсу без повторной комиссии."
+                )
+            ).btn(tr("Пересчитать в рубли"), "axconvert", x.id, icon="wallet")
         return (
             v.block(
                 tr("Счёт xRocket #{0}", x.id),
+                Рубли=rub(x.rubles) if x.rubles else "—",
+                Курс=rate_text(x.rate) if x.rate else "—",
                 Покупатель=x.uid,
                 Сумма=usdt(x.cents),
                 Дата=date(x.date),
@@ -474,11 +539,11 @@ def manage(db, u, key, args, text):
         )
     if key == "afinance":
         if settings.xrocket_token or db[RocketInvoice]:
-            v.btn(tr("Счета xRocket · USDT"), "axinvoices", 0, icon="wallet")
+            v.btn(tr("Счета xRocket"), "axinvoices", 0, icon="wallet")
         return listing(
             v,
             tr("Финансы"),
-            db.all(Entry),
+            [x for x in db.all(Entry) if x.id > db.cfg.get("last_demo_entry", 0)],
             args[0],
             [key],
             lambda x: v.btn(
@@ -492,26 +557,18 @@ def manage(db, u, key, args, text):
         return listing(
             v,
             tr("Заявки на вывод"),
-            [p for p in db.all(Payment) if p.kind == "withdraw"],
+            [p for p in db.all(Payment) if p.kind == "withdraw" and p.reference],
             args[0],
             [key],
             lambda p: v.btn(
                 f"#{p.id} · {rub(p.amount)} · {WITHDRAW[p.status]}", "apayment", p.id
             ),
         )
+    if key == "apcheck":
+        v.request = ["payout", args[0], "check"]
+        return v.block(tr("Запрос в xRocket")).back("apayments", 0)
     if key == "apayment":
-        p = db[Payment][args[0]]
-        v.block(
-            tr("Заявка #{0}", p.id),
-            Покупатель=p.uid,
-            Сумма=rub(p.amount),
-            Статус=WITHDRAW[p.status],
-        )
-        if p.status in ("processing", "waiting"):
-            for s in ("processing", "paid", "reject", "cancel"):
-                if s != p.status:
-                    v.btn(WITHDRAW[s], "areason", ["payment", p.id, s], [key, p.id])
-        return v.back("apayments", 0)
+        return payout_detail(db, u, args[0], True)
     if key == "atickets":
         return listing(
             v,
@@ -540,7 +597,7 @@ def manage(db, u, key, args, text):
         return listing(
             v,
             tr("Отзывы"),
-            db.all(Review),
+            [r for r in db.all(Review) if db[Order][r.oid].uid > 0],
             args[0],
             [key],
             lambda r: v.btn(

@@ -41,10 +41,15 @@ def draft(db, u, p, n):
     return o
 
 
+def checkout_funds(db, u):
+    # A simulated delivery cannot consume real deposits or withdrawable rewards.
+    return u.total if db.cfg.get("wallet_testnet") is True else u.bonus
+
+
 def check(db, u, p, o):
     if p.status != "visible" or len(units(db, p)) < o.qty:
         return "sold"
-    if o.amount > u.total:
+    if o.amount > checkout_funds(db, u):
         return "short"
     if any(getattr(o, k) != v for k, v in quote(db, u, p, o.qty).items()):
         return "error"
@@ -58,7 +63,7 @@ def complete(db, u, o):
     o.status = check(db, u, p, o)
     if o.status != "pending":
         return
-    o.cash = min(o.amount, u.cash)
+    o.cash = min(o.amount, u.cash) if db.cfg.get("wallet_testnet") is True else 0
     u.cash -= o.cash
     bonus = min(u.bonus, o.amount - o.cash)
     u.bonus -= bonus
@@ -84,7 +89,7 @@ def complete(db, u, o):
 
 
 def refund(db, o):
-    if o.status != "done":
+    if o.id <= db.cfg.get("last_demo_order", 0) or o.status != "done":
         raise ValueError
     u = db[User][o.uid]
     u.cash += o.cash

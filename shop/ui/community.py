@@ -147,7 +147,9 @@ def community(db, u, key, args, text):
         rows = [
             r
             for r in reversed(list(db.all(Review)))
-            if r.status == "approved" and db[Order][r.oid].status == "done"
+            if r.status == "approved"
+            and db[Order][r.oid].status == "done"
+            and db[Order][r.oid].uid > 0
         ]
         n = len(rows)
         avg = (

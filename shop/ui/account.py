@@ -1,16 +1,11 @@
 from urllib.parse import quote
 
-from ..catalog import units
-from ..config import settings
-from ..deposits import balance, invoices
-from ..finance import activate, invoice, reserve, resolve, settle, withdraw
+from ..finance import activate, reserve
 from ..loyalty import completed, earned, invites, spent, tier
-from ..models import Activation, Entry, Payment, Product, Promo, User, now
-from ..orders import complete, draft
-from .base import View, b, date, e, number, pct, rub
-from .deposits import mode, usdt
+from ..models import Activation, Entry, Promo, now
+from .base import View, b, date, e, pct, rub
 from .locale_ru import tr
-from .texts import DEMO, OP, OPS, STATUS, TYPES, WITHDRAW
+from .texts import OP, OPS, TYPES
 
 
 def progress(v, cur, nxt, n):
@@ -42,7 +37,8 @@ def operations(db, u, k="all", i=0, admin=False):
     rows = [
         x
         for x in reversed(list(db.all(Entry)))
-        if x.uid == u.id
+        if x.id > db.cfg.get("last_demo_entry", 0)
+        and x.uid == u.id
         and (k in ("all", x.kind) or (k == "withdraw" and x.kind == "release"))
     ]
     route = ["aops", u.id] if admin else ["ops"]
@@ -116,11 +112,7 @@ def account(db, u, key, args, text, bot):
         )
         if reserve(db, u):
             money[tr("В_резерве")] = rub(reserve(db, u))
-        if settings.xrocket_token or invoices(db, u):
-            v.block(mode(), Баланс_USDT=usdt(balance(db, u)))
-            money_title = tr("Демонстрационные финансы")
-        else:
-            money_title = tr("Финансы")
+        money_title = tr("Финансы")
         v.block(money_title, **money).block(
             tr("Персональная скидка"),
             Уровень=cur[0],
@@ -134,10 +126,7 @@ def account(db, u, key, args, text, bot):
             Приглашено=invites(db, u)[0],
             Всего_заработано=rub(earned(db, u)),
         )
-        live = bool(settings.xrocket_token or invoices(db, u))
-        v.btn(tr("Пополнить баланс"), "xhome" if live else "deposit", icon="wallet")
-        if live:
-            v.btn(tr("Пополнить тестовые рубли"), "deposit", icon="wallet")
+        v.btn(tr("Пополнить баланс"), "deposit", icon="wallet")
         return (
             v.btn(tr("Вывести средства"), "withdraw", icon="withdraw")
             .btn(tr("Ввести промокод"), "promo", icon="percent")
@@ -165,44 +154,6 @@ def account(db, u, key, args, text, bot):
             .note(tr("При покупке применяется самая выгодная скидка."))
             .back("profile")
         )
-    demo_id = -100 - u.id
-    if key == "simulate":
-        if demo_id in db[User]:
-            raise ValueError
-        match = next(
-            (
-                (p, (2000 + p.price - 1) // p.price)
-                for p in db.all(Product)
-                if p.status == "visible" and len(units(db, p)) * p.price >= 2000
-            ),
-            None,
-        )
-        if not match:
-            return v.block(tr("Недостаточно товаров для тестового заказа")).back("refs")
-        p, n = match
-        if not args:
-            return (
-                v.block(
-                    tr("Тестовый приглашённый"),
-                    Товар=p.name,
-                    Количество=n,
-                    Сумма=rub(p.price * n),
-                )
-                .note(
-                    tr(
-                        "Создадим одного вымышленного покупателя и спишем партию с демосклада. Ваш баланс не расходуется. Доступно один раз."
-                    )
-                )
-                .btn(tr("Подтвердить"), "simulate", p.id, n, p.price, icon="confirm")
-                .back("refs", cancel=["profile"])
-            )
-        if args != [p.id, n, p.price]:
-            raise ValueError
-        buyer = db.add(
-            User, id=demo_id, name="demo_guest", parent=u.id, cash=n * p.price
-        )
-        complete(db, buyer, draft(db, buyer, p, n))
-        key = "refs"
     if key == "refs":
         link = f"https://t.me/{bot}?start=ref_{u.id}"
         v.block(tr("Реферальная программа")).note(
@@ -211,8 +162,7 @@ def account(db, u, key, args, text, bot):
             )
         )
         referral_stats(v, db, u).block(tr("Ваша реферальная ссылка")).note(link)
-        if demo_id not in db[User]:
-            v.btn(tr("Смоделировать покупку друга"), "simulate", icon="group")
+
         return (
             v.btn(
                 tr("Поделиться ссылкой"),
@@ -248,7 +198,7 @@ def account(db, u, key, args, text, bot):
                         if len(v.text) > 1800:
                             break
             return v.block(tr("Промокод")).ask(
-                tr("Введите промокод магазина. Например, DEMO100."),
+                tr("Введите промокод магазина."),
                 ["promo"],
                 ["profile"],
                 ["profile"],
@@ -274,141 +224,4 @@ def account(db, u, key, args, text, bot):
             )
             .back("profile")
         )
-    if key == "deposit":
-        v.block(tr("Пополнение баланса"), Текущий_баланс=rub(u.total), Валюта="RUB")
-        if settings.xrocket_token:
-            v.note(DEMO)
-        if c["rocket"]:
-            v.note(tr("Выберите способ пополнения.")).btn(
-                tr("Симулятор [{0}]", pct(c["fee"]))
-                if settings.xrocket_token
-                else f"xRocket Pay [{pct(c['fee'])}]",
-                "rocket",
-                icon="wallet",
-            )
-        else:
-            v.note(tr("Способы пополнения временно недоступны."))
-        return v.btn(tr("История счетов"), "bills", "deposit", 0, icon="history").back(
-            "profile"
-        )
-    if key == "rocket":
-        if not args and text is None:
-            v.block(
-                tr("Демонстрационное пополнение")
-                if settings.xrocket_token
-                else tr("Пополнение через xRocket Pay"),
-                Комиссия=pct(c["fee"]),
-                Валюта="RUB",
-                Минимум=rub(c["low"]),
-                Максимум=rub(c["high"]),
-            )
-            for group in ((100, 250, 500), (1000, 2500, 5000)):
-                buttons = [
-                    b(rub(n), "rocket", n, icon="wallet")
-                    for n in group
-                    if c["low"] <= n <= c["high"]
-                ]
-                if buttons:
-                    v.row(*buttons)
-            return v.ask(
-                tr("Введите сумму в рублях или выберите вариант."),
-                ["rocket"],
-                ["deposit"],
-                ["profile"],
-            )
-        p = invoice(db, u, number(args[0] if args else text))
-        key, args = ("bill", [p.id, "waiting"])
-    if key == "bills":
-        kind, i = args
-        is_w = kind == "withdraw"
-        if not is_w:
-            for bill in db.all(Payment):
-                settle(db, u, bill, "waiting")
-        rows = [
-            p
-            for p in reversed(list(db.all(Payment)))
-            if p.uid == u.id and p.kind == kind
-        ]
-        v.block(tr("Мои заявки") if is_w else tr("История счетов"))
-        v.paginate(
-            rows,
-            i,
-            ["bills", kind],
-            lambda p: v.btn(
-                f"#{p.id} · {rub(p.amount)} · {(WITHDRAW if is_w else STATUS)[p.status]}",
-                "request" if is_w else "bill",
-                p.id,
-                "waiting",
-            ),
-        )
-        return v.btn(tr("В профиль"), "profile", icon="back")
-    if key in ("bill", "sim"):
-        pid, state = args
-        p = db[Payment][pid]
-        if p.uid != u.id or p.kind != "deposit":
-            raise ValueError
-        settle(db, u, p, state)
-        v.block(
-            tr("Счёт на пополнение #{0}", pid),
-            Сумма=rub(p.amount),
-            Комиссия=rub(p.fee),
-            Итого=rub(p.amount + p.fee),
-            Статус=tr("Ошибка оплаты") if p.status == "error" else STATUS[p.status],
-        ).note(DEMO)
-        if p.status == "waiting":
-            if key == "sim":
-                return (
-                    v.note(tr("Выберите результат симуляции."))
-                    .btn(tr("Успешная оплата"), "bill", pid, "paid", icon="confirm")
-                    .row(
-                        b(tr("Ошибка оплаты"), "bill", pid, "error"),
-                        b(tr("Истёк срок"), "bill", pid, "expired"),
-                    )
-                    .back("bill", pid, "waiting", cancel=["bill", pid, "cancel"])
-                )
-            v.btn(tr("Перейти к оплате"), "sim", pid, "waiting", icon="wallet").btn(
-                tr("Проверить оплату"), "bill", pid, "waiting", icon="refresh"
-            ).btn(tr("Отменить счёт"), "bill", pid, "cancel", icon="cancel")
-        return v.back("deposit")
-    if key == "withdraw":
-        if text is None:
-            return (
-                v.block(
-                    tr("Вывод средств"),
-                    Доступно_для_вывода=rub(u.ref),
-                    Минимум=rub(c["wmin"]),
-                    Максимум=rub(c["wmax"]),
-                    В_обработке=rub(reserve(db, u)),
-                )
-                .btn(tr("Мои заявки"), "bills", "withdraw", 0, icon="history")
-                .ask(
-                    tr("Введите сумму в рублях. Реквизиты не нужны."),
-                    ["withdraw"],
-                    ["profile"],
-                    ["profile"],
-                )
-            )
-        n = number(text, c["wmin"], min(c["wmax"], u.ref))
-        return (
-            v.block(tr("Подтвердите заявку"), Сумма=rub(n), Останется=rub(u.ref - n))
-            .note(DEMO)
-            .btn(tr("Подтвердить"), "request", 0, n, icon="confirm")
-            .back("withdraw", cancel=["profile"])
-        )
-    if key == "request":
-        pid, state = args
-        p = db[Payment][pid] if pid else withdraw(db, u, state)
-        if p.uid != u.id or p.kind != "withdraw":
-            raise ValueError
-        if state == "cancel" and p.status == "waiting":
-            resolve(db, u, p, state)
-        v.block(
-            tr("Заявка #{0}", p.id),
-            Сумма=rub(p.amount),
-            Дата=date(p.date),
-            Статус=WITHDRAW[p.status],
-        )
-        if p.status == "waiting":
-            v.btn(tr("Отменить заявку"), "request", p.id, "cancel", icon="cancel")
-        return v.back("bills", "withdraw", 0)
     raise ValueError

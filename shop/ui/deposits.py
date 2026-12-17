@@ -1,9 +1,15 @@
+import re
+from decimal import Decimal
+from time import time
+
 from ..config import settings
-from ..deposits import balance, create, invoices
-from ..models import RocketInvoice
-from ..xrocket import PENDING, amount, parse_amount
-from .base import View, b, date
+from ..deposits import create, invoices
+from ..finance import converted, from_usdt, quote, reserve, resolve, withdraw
+from ..models import Payment, RocketInvoice
+from ..xrocket import PENDING, amount
+from .base import View, b, date, number, pct, rub
 from .locale_ru import tr
+from .texts import WITHDRAW
 
 STATES = {
     "creating": tr("Ожидает ответа xRocket"),
@@ -20,30 +26,37 @@ def usdt(cents):
 
 
 def mode():
-    return (
-        tr("Тестовая сеть xRocket")
-        if settings.xrocket_testnet
-        else tr("Реальные средства · xRocket Pay")
-    )
+    return tr("Тестовая сеть xRocket") if settings.xrocket_testnet else "xRocket Pay"
 
 
-def notice():
-    return tr(
-        "Средства поступят владельцу приложения xRocket. Баланс USDT учитывается отдельно. Покупки, вывод и автоматический возврат USDT в этом боте недоступны."
-    )
+def rate_text(rate):
+    return f"1 USDT = {rate.replace('.', ',')} ₽"
 
 
-def detail(store, user, identifier, failed=False):
-    item = store[RocketInvoice][identifier]
-    if item.uid != user.id or item.testnet != settings.xrocket_testnet:
+def available(db):
+    return settings.xrocket_token and db.cfg["rocket"]
+
+
+def detail(db, u, identifier, failed=False):
+    item = db[RocketInvoice][identifier]
+    if item.uid != u.id or item.testnet != settings.xrocket_testnet:
         raise ValueError
     v = View().block(
-        tr("Счёт xRocket #{0}", item.id),
-        Сумма=usdt(item.cents),
+        tr("Счёт на пополнение #{0}", item.id),
+        **(
+            dict(
+                Сумма=rub(item.rubles),
+                Комиссия=rub(item.fee_rub),
+                Итого=rub(item.rubles + item.fee_rub),
+                Курс=rate_text(item.rate),
+            )
+            if item.rate
+            else {}
+        ),
+        xRocket=usdt(item.cents),
         Дата=date(item.date),
         Статус=STATES[item.status],
     )
-    v.note(mode())
     if failed:
         v.note(
             tr(
@@ -51,66 +64,285 @@ def detail(store, user, identifier, failed=False):
             )
         )
     elif item.status == "active" and item.link:
-        v.note(notice()).btn(tr("Перейти к оплате"), "url", item.link, icon="wallet")
+        v.btn(tr("Перейти к оплате"), "url", item.link, icon="wallet")
+    elif item.credited_at:
+        v.block(
+            tr("Зачислено на основной баланс"),
+            Сумма=rub(item.rubles),
+            Основной_баланс=rub(u.cash),
+        )
     elif item.status == "paid":
-        v.block(tr("Зачислено"), Баланс_USDT=usdt(balance(store, user)))
+        v.note(tr("Курс старого счёта должен подтвердить администратор.")).btn(
+            tr("Поддержка"), "help", icon="support"
+        )
     if item.status in PENDING and settings.xrocket_token:
         v.btn(tr("Проверить оплату"), "xcheck", identifier, icon="refresh")
         if item.status == "active":
             v.btn(tr("Отменить счёт"), "xcancel", identifier, icon="cancel")
-    return v.back("xhome")
+    return v.back("deposit")
 
 
-def deposits(store, user, key, args, text):
-    v = View()
-    if key == "xhome":
-        v.block(mode(), Баланс_USDT=usdt(balance(store, user))).note(notice())
-        if settings.xrocket_token and store.cfg["rocket"]:
-            v.btn(tr("Пополнить USDT"), "xamount", icon="wallet")
-        v.btn(tr("История счетов"), "xhistory", 0, icon="history")
-        return v.back("profile")
-    if key == "xhistory":
-        v.block(tr("Счета xRocket · USDT"))
-        v.paginate(
-            invoices(store, user),
-            args[0],
-            ["xhistory"],
-            lambda x: v.btn(
-                f"#{x.id} · {usdt(x.cents)} · {STATES[x.status]}", "xdetail", x.id
-            ),
-        )
-        return v.btn(tr("К балансу USDT"), "xhome", icon="back")
-    if key == "xamount":
-        if not args and text is None:
-            v.block(mode()).row(
-                *(b(usdt(n), "xamount", n, icon="wallet") for n in (500, 1000, 2500))
+def payout_detail(db, u, pid, admin=False, failed=False):
+    p = db[Payment][pid]
+    if p.kind != "withdraw" or not admin and p.uid != u.id:
+        raise ValueError
+    v = View().block(
+        tr("Заявка #{0}", pid),
+        Telegram_ID=p.uid,
+        Сумма=rub(p.amount),
+        **(dict(Курс=rate_text(p.rate), К_выплате=usdt(p.cents)) if p.rate else {}),
+        Дата=date(p.date),
+        Статус=WITHDRAW[p.status],
+    )
+    if not p.reference:
+        v.note(tr("Архивная тестовая заявка."))
+    else:
+        v.note(mode())
+        if admin:
+            v.block(
+                tr("Сверка выплаты"),
+                clientPayoutId=p.reference,
+                ID_xRocket=p.provider_id or "—",
             )
+        if failed:
+            v.note(
+                tr("Статус не подтверждён. Сумма остаётся в резерве до ответа xRocket.")
+            )
+        if p.status == "sending":
+            v.btn(
+                tr("Проверить выплату"),
+                "apcheck" if admin else "xpcheck",
+                pid,
+                icon="refresh",
+            )
+        if admin and p.status in ("waiting", "processing"):
+            if available(db):
+                v.btn(
+                    tr("Выплатить через xRocket"),
+                    "areason",
+                    ["pay", pid, p.uid, p.amount, p.cents],
+                    ["apayment", pid],
+                    icon="confirm",
+                )
+            for s in ("processing", "reject", "cancel"):
+                if s != p.status:
+                    v.btn(
+                        WITHDRAW[s], "areason", ["payment", pid, s], ["apayment", pid]
+                    )
+        elif not admin and p.status == "waiting":
+            v.btn(tr("Отменить заявку"), "xrevoke", pid, icon="cancel")
+    return v.back("apayments" if admin else "xrequests", 0)
+
+
+def preview(db, u, purpose, n, rate):
+    back = ["withdraw" if purpose == "out" else "xamount"]
+    if purpose == "legacy":
+        back = ["axinvoice", n]
+    if not rate:
+        return (
+            View()
+            .block(tr("Курс xRocket недоступен"))
+            .note(tr("Повторите попытку позже. Баланс не изменён."))
+            .back(*back, cancel=["profile"])
+        )
+    until = int(time()) + 120
+    if purpose == "legacy":
+        item = db[RocketInvoice][n]
+        if (
+            item.credited_at
+            or item.rate
+            or item.status != "paid"
+            or item.testnet != settings.xrocket_testnet
+        ):
+            raise ValueError
+        from .management import reason
+
+        return reason(
+            ["convert", n, item.uid, rate, converted(item.cents, rate), until],
+            ["axinvoice", n],
+        )
+    out = purpose == "out"
+    exact = None
+    try:
+        if purpose == "usdt":
+            exact = cents = n
+            n, fee = from_usdt(db.cfg, cents, rate)
+        else:
+            fee, cents = quote(db.cfg, n, rate, out)
+    except ValueError:
+        return (
+            View()
+            .block(tr("Сумма вне диапазона xRocket"))
+            .note(
+                tr(
+                    "Проверьте лимиты в рублях. Сумма счёта должна быть от 1 до 1 000 USDT."
+                )
+            )
+            .back(*back, cancel=["profile"])
+        )
+    v = View().block(
+        tr("Подтвердите заявку") if out else tr("Пополнение баланса"),
+        Сумма=rub(n),
+        **(
+            dict(Telegram_ID=u.id, Источник=tr("Реферальный баланс"))
+            if out
+            else dict(Комиссия=rub(fee), Итого=rub(n + fee))
+        ),
+        Курс=rate_text(rate),
+        **({tr("К выплате") if out else tr("К оплате"): usdt(cents)}),
+    )
+    v.note(mode() + " · " + tr("Подтвердите курс в течение 2 минут."))
+    if not out and not settings.xrocket_testnet:
+        v.note(
+            tr(
+                "Средства поступят на основной баланс. Вывод доступен только с реферального баланса. Демотовары нельзя оплачивать реальными деньгами."
+            )
+        )
+    return v.btn(
+        tr("Подтвердить") if out else tr("Создать счёт"),
+        "xwithdraw" if out else "xcreate",
+        n,
+        rate,
+        fee,
+        until,
+        exact,
+        icon="confirm",
+    ).back(*back, cancel=["profile"])
+
+
+def deposits(db, u, key, args, text):
+    v = View()
+    c = db.cfg
+    if key == "deposit":
+        v.block(tr("Пополнение баланса"), Основной_баланс=rub(u.cash), Валюта="RUB")
+        if available(db):
+            v.btn(f"{mode()} [{pct(c['fee'])}]", "xamount", icon="wallet")
+        else:
+            v.note(tr("Способы пополнения временно недоступны."))
+        return v.btn(tr("История счетов"), "xhistory", 0, icon="history").back(
+            "profile"
+        )
+    if key == "xhistory":
+        v.block(tr("История счетов"))
+
+        def line(x):
+            value = rub(x.rubles) if x.rubles else usdt(x.cents)
+            v.btn(f"#{x.id} · {value} · {STATES[x.status]}", "xdetail", x.id)
+
+        return v.paginate(invoices(db, u), args[0], ["xhistory"], line).btn(
+            tr("К пополнению"), "deposit", icon="back"
+        )
+    if key == "xrequests":
+        rows = [
+            p
+            for p in reversed(list(db.all(Payment)))
+            if p.uid == u.id and p.kind == "withdraw" and p.reference
+        ]
+        return (
+            v.block(tr("Мои заявки"))
+            .paginate(
+                rows,
+                args[0],
+                ["xrequests"],
+                lambda p: v.btn(
+                    f"#{p.id} · {rub(p.amount)} · {WITHDRAW[p.status]}",
+                    "xpdetail",
+                    p.id,
+                ),
+            )
+            .btn(tr("В профиль"), "profile", icon="back")
+        )
+    if key in ("xamount", "withdraw"):
+        out = key == "withdraw"
+        if out:
+            v.block(
+                tr("Вывод средств"),
+                Доступно_для_вывода=rub(u.ref),
+                Минимум=rub(c["wmin"]),
+                Максимум=rub(c["wmax"]),
+                В_обработке=rub(reserve(db, u)),
+            ).btn(tr("Мои заявки"), "xrequests", 0, icon="history")
+        if not available(db):
+            return v.note(tr("Операции через xRocket временно недоступны.")).back(
+                "profile"
+            )
+        if not args and text is None:
+            if out:
+                return v.ask(
+                    tr(
+                        "Введите сумму в рублях. После одобрения деньги поступят через xRocket на ваш Telegram ID."
+                    ),
+                    [key],
+                    ["profile"],
+                    ["profile"],
+                )
+            v.block(
+                tr("Пополнение через xRocket Pay"),
+                Комиссия=pct(c["fee"]),
+                Минимум=rub(c["low"]),
+                Максимум=rub(c["high"]),
+            )
+            for group in ((100, 250, 500), (1000, 2500, 5000)):
+                buttons = [
+                    b(rub(n), key, n, icon="wallet")
+                    for n in group
+                    if c["low"] <= n <= c["high"]
+                ]
+                if buttons:
+                    v.row(*buttons)
             return v.ask(
-                tr("Введите от 1 до 1 000 USDT, до двух знаков после запятой."),
-                ["xamount"],
-                ["xhome"],
+                tr(
+                    "Введите сумму зачисления в рублях или сумму к оплате с валютой, например 10 USDT."
+                ),
+                [key],
+                ["deposit"],
                 ["profile"],
             )
-        cents = args[0] if args else parse_amount(text)
-        v.block(mode(), Сумма=usdt(cents)).note(notice())
-        return v.btn(tr("Создать счёт"), "xcreate", cents, icon="confirm").back(
-            "xamount", cancel=["xhome"]
+        if (
+            not out
+            and text
+            and re.fullmatch(r"[0-9]{1,4}(?:[.,][0-9]{1,2})?\s*USDT", text, re.I)
+        ):
+            cents = int(Decimal(text[:-4].strip().replace(",", ".")) * 100)
+            v.request = ["rate", "usdt", cents]
+            return v.block(tr("Запрос в xRocket")).back("deposit")
+        n = number(
+            args[0] if args else text,
+            c["wmin"] if out else c["low"],
+            min(u.ref, c["wmax"]) if out else c["high"],
         )
-    if key == "xdetail":
-        return detail(store, user, args[0])
-    if key == "xcancel":
+        v.request = ["rate", "out" if out else "in", n]
+    elif key in ("xwithdraw", "xcreate"):
+        n, rate, fee, until, exact = args
+        if time() > until:
+            return v.block(tr("Курс устарел. Укажите сумму повторно.")).back(
+                "withdraw" if key == "xwithdraw" else "xamount"
+            )
+        if key == "xwithdraw":
+            return payout_detail(db, u, withdraw(db, u, n, rate).id)
+        v.request = ["invoice", create(db, u, n, rate, fee, exact).id, "create"]
+    elif key == "xdetail":
+        return detail(db, u, args[0])
+    elif key == "xcancel":
         return (
             v.block(tr("Отменить счёт xRocket #{0}?", args[0]))
             .btn(tr("Подтвердить"), "xvoid", args[0], icon="confirm")
-            .back("xdetail", args[0], cancel=["xhome"])
+            .back("xdetail", args[0], cancel=["deposit"])
         )
-    action = {"xcreate": "create", "xcheck": "check", "xvoid": "cancel"}[key]
-    item = (
-        create(store, user, args[0])
-        if key == "xcreate"
-        else store[RocketInvoice][args[0]]
-    )
-    if item.uid != user.id or item.testnet != settings.xrocket_testnet:
+    elif key in ("xcheck", "xvoid"):
+        item = db[RocketInvoice][args[0]]
+        if item.uid != u.id or item.testnet != settings.xrocket_testnet:
+            raise ValueError
+        v.request = ["invoice", item.id, "check" if key == "xcheck" else "cancel"]
+    elif key == "xpcheck":
+        if db[Payment][args[0]].uid != u.id:
+            raise ValueError
+        v.request = ["payout", args[0], "check"]
+    elif key in ("xpdetail", "xrevoke"):
+        p = db[Payment][args[0]]
+        if key == "xrevoke" and p.status == "waiting":
+            resolve(db, u, p, "cancel")
+        return payout_detail(db, u, p.id)
+    else:
         raise ValueError
-    v.request = [item.id, action]
-    return v.block(tr("Запрос в xRocket")).back("xhome")
+    return v.block(tr("Запрос в xRocket")).back("profile")

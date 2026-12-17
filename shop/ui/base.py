@@ -99,7 +99,9 @@ def home(db, new=False):
     if new:
         v.note(e(c["welcome"]))
     return v.note(
-        tr("Покупки в каталоге демонстрационные. Пополнения xRocket в USDT реальные.")
+        tr(
+            "Каталог демонстрационный. Пополнения и выплаты через xRocket реальные. Учёт в рублях."
+        )
         if settings.xrocket_token and not settings.xrocket_testnet
         else DEMO
     ).note(tr("Выберите раздел."))

@@ -1,5 +1,9 @@
-from .integrations import gateway
-from .models import Activation, Entry, Payment, Promo, now
+from decimal import ROUND_CEILING, ROUND_DOWN, ROUND_HALF_UP, Decimal
+from uuid import uuid4
+
+from .config import settings
+from .loyalty import percent
+from .models import Activation, Entry, Payment, Promo, User, now
 
 
 def log(db, u, kind, amount, source=0):
@@ -18,48 +22,95 @@ def reserve(db, u):
         for p in db.all(Payment)
         if p.uid == u.id
         and p.kind == "withdraw"
-        and p.status in ("waiting", "processing")
+        and p.status in ("waiting", "processing", "sending")
     )
 
 
-def invoice(db, u, n):
-    return db.add(Payment, uid=u.id, amount=n, fee=gateway.fee(n, db.cfg))
-
-
-def settle(db, u, p, state):
-    if p.uid != u.id or p.kind != "deposit" or p.status != "waiting":
-        return
-    state = gateway.result(p, state)
-    p.status = state
-    if state == "paid":
-        u.cash += p.amount
-        log(db, u, "deposit", p.amount, p.id)
-
-
-def withdraw(db, u, n):
-    if not db.cfg["wmin"] <= n <= min(db.cfg["wmax"], u.ref):
+def quote(c, n, rate, out=False):
+    fee = 0 if out else percent(n, c["fee"])
+    cents = int(
+        (Decimal((n + fee) * 100) / Decimal(rate)).to_integral_value(
+            rounding=ROUND_DOWN if out else ROUND_CEILING
+        )
+    )
+    if cents < 1 or (not out and not 100 <= cents <= 100000):
         raise ValueError
-    p = db.add(Payment, uid=u.id, amount=n, kind="withdraw")
+    return fee, cents
+
+
+def converted(cents, rate):
+    return int(
+        (Decimal(cents) * Decimal(rate) / 100).to_integral_value(rounding=ROUND_HALF_UP)
+    )
+
+
+def withdraw(db, u, n, rate):
+    if (
+        not settings.xrocket_token
+        or not db.cfg["rocket"]
+        or u.id <= 0
+        or u.blocked
+        or u.debt
+        or not db.cfg["wmin"] <= n <= min(db.cfg["wmax"], u.ref)
+    ):
+        raise ValueError
+    _, cents = quote(db.cfg, n, rate, True)
+    p = db.add(
+        Payment,
+        uid=u.id,
+        amount=n,
+        kind="withdraw",
+        reference=uuid4().hex,
+        rate=rate,
+        cents=cents,
+        testnet=settings.xrocket_testnet,
+    )
     u.ref -= n
     log(db, u, "withdraw", -n, p.id)
     return p
+
+
+def release(db, p, status):
+    credit_ref(db[User][p.uid], p.amount)
+    log(db, db[User][p.uid], "release", p.amount, p.id)
+    p.status = status
 
 
 def resolve(db, u, p, state):
     if (
         p.uid != u.id
         or p.kind != "withdraw"
+        or not p.reference
+        or p.testnet != settings.xrocket_testnet
         or p.status not in ("waiting", "processing")
     ):
         raise ValueError
-    if state not in ("processing", "paid", "reject", "cancel"):
-        raise ValueError
-    if state == "paid" and u.debt:
-        raise ValueError
     if state in ("cancel", "reject"):
-        credit_ref(u, p.amount)
-        log(db, u, "release", p.amount, p.id)
-    p.status = state
+        release(db, p, state)
+    elif state == "processing":
+        p.status = state
+    else:
+        raise ValueError
+
+
+def approve(db, p, admin):
+    user = db[User][p.uid]
+    if (
+        not settings.xrocket_token
+        or not db.cfg["rocket"]
+        or user.id <= 0
+        or user.blocked
+        or user.debt
+        or admin.id not in settings.admin_ids
+        or not p.reference
+        or p.kind != "withdraw"
+        or p.testnet != settings.xrocket_testnet
+        or p.status not in ("waiting", "processing")
+    ):
+        raise ValueError
+    # Persist the irreversible transition before the only permitted POST.
+    p.status = "sending"
+    p.checked_at = now()
 
 
 def activate(db, u, name):
@@ -99,3 +150,13 @@ def eligible(db, u, total):
             and total >= p.minimum
         ):
             yield a, p
+
+
+def from_usdt(c, cents, rate):
+    if not 100 <= cents <= 100000:
+        raise ValueError
+    total = converted(cents, rate)
+    net = (total * 10000 + (10000 + c["fee"]) // 2) // (10000 + c["fee"])
+    if not c["low"] <= net <= c["high"]:
+        raise ValueError
+    return net, total - net

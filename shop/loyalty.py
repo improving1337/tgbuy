@@ -21,7 +21,11 @@ def level(levels, value):
 
 def completed(db, u=None):
     return [
-        o for o in db.all(Order) if o.status == "done" and (u is None or o.uid == u.id)
+        o
+        for o in db.all(Order)
+        if o.id > db.cfg.get("last_demo_order", 0)
+        and o.status == "done"
+        and (u is None or o.uid == u.id)
     ]
 
 
@@ -30,7 +34,13 @@ def spent(db, u):
 
 
 def earned(db, u):
-    return sum(e.amount for e in db.all(Entry) if e.uid == u.id and e.kind == "reward")
+    return sum(
+        e.amount
+        for e in db.all(Entry)
+        if e.id > db.cfg.get("last_demo_entry", 0)
+        and e.uid == u.id
+        and e.kind == "reward"
+    )
 
 
 def tier(db, u, ref=False):

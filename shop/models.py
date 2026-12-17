@@ -1,6 +1,13 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, BigInteger, CheckConstraint, ForeignKey, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, MappedAsDataclass
 from sqlalchemy.orm import mapped_column as col
 
@@ -30,7 +37,8 @@ class User(Record):
     __table_args__ = (CheckConstraint("cash>=0 and bonus>=0 and ref>=0 and debt>=0"),)
     name: Mapped[str]
     parent: Mapped[int | None] = col(ForeignKey("users.id"), default=None)
-    cash: Mapped[int] = col(default=1250)
+    cash: Mapped[int] = col(default=0)
+    legacy_demo: Mapped[dict | None] = col(default=None)
     bonus: Mapped[int] = col(default=0)
     ref: Mapped[int] = col(default=0)
     debt: Mapped[int] = col(default=0)
@@ -83,6 +91,16 @@ class Unit(Record):
 
 class Payment(Record):
     __tablename__ = "payments"
+    __table_args__ = (
+        Index("uq_payout_reference", "reference", unique=True),
+        Index("uq_payout_remote", "testnet", "provider_id", unique=True),
+    )
+    reference: Mapped[str | None] = col(default=None)
+    provider_id: Mapped[str | None] = col(default=None)
+    testnet: Mapped[bool | None] = col(default=None)
+    rate: Mapped[str | None] = col(default=None)
+    cents: Mapped[int | None] = col(default=None)
+    checked_at: Mapped[datetime | None] = col(default=None)
     uid: Mapped[int] = col(ForeignKey("users.id"))
     amount: Mapped[int]
     fee: Mapped[int] = col(default=0)
@@ -143,7 +161,7 @@ class Audit(Record):
 
 
 class RocketInvoice(Record):
-    """Single-use USDT deposit. Paid rows form the independent deposit ledger."""
+    """A one-time invoice, quoted and posted to the wallet in RUB."""
 
     __tablename__ = "rocket_invoices"
     __table_args__ = (
@@ -165,3 +183,8 @@ class RocketInvoice(Record):
     status: Mapped[str] = col(default="creating")
     paid_at: Mapped[datetime | None] = col(default=None)
     checked_at: Mapped[datetime | None] = col(default=None)
+
+    rubles: Mapped[int | None] = col(default=None)
+    fee_rub: Mapped[int | None] = col(default=None)
+    rate: Mapped[str | None] = col(default=None)
+    credited_at: Mapped[datetime | None] = col(default=None)

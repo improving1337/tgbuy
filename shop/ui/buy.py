@@ -1,7 +1,7 @@
 from ..catalog import catalog, page, units
 from ..loyalty import completed, spent, tier
 from ..models import Order, Product
-from ..orders import complete, draft
+from ..orders import checkout_funds, complete, draft
 from .base import View, b, date, e, number, on, pct, rub
 from .locale_ru import tr
 from .texts import DEMO, SORT, STATUS
@@ -63,6 +63,12 @@ def buy(db, u, key, args, text):
             Всего_товаров=sum(stock[p.id] for p in items),
             Сортировка=SORT[f.get("sort", 0)],
         )
+        if not any(p.status == "visible" for p in db.all(Product)):
+            return v.note(tr("Каталог пока пуст.")).row(
+                b(tr("Назад"), "catalog", 0, icon="back"),
+                b(tr("Обновить"), "catalog", 0, icon="refresh"),
+                b(tr("Вперёд"), "catalog", 0, icon="forward"),
+            )
         v.btn(tr("Настройки отображения"), "filters", icon="settings")
         if not items:
             v.note(tr("Измените фильтры или загляните позже."))
@@ -221,7 +227,12 @@ def buy(db, u, key, args, text):
     if o.status != "pending":
         receipt(v, o)
         if o.status == "short":
-            v.btn(tr("Пополнить тестовые рубли"), "deposit", icon="wallet")
+            if db.cfg.get("wallet_testnet") is True:
+                v.btn(tr("Пополнить баланс"), "deposit", icon="wallet")
+            else:
+                v.note(
+                    tr("Для демозаказа нужны бонусы. Реальные средства не списываются.")
+                )
     else:
         v.block(
             tr("Подтверждение заказа"),
@@ -231,7 +242,9 @@ def buy(db, u, key, args, text):
             Скидка=f"{o.label} · {rub(o.discount)}",
             Итоговая_стоимость=rub(o.amount),
         ).block(
-            tr("Баланс"), Доступно=rub(u.total), После_покупки=rub(u.total - o.amount)
+            tr("Баланс"),
+            Доступно=rub(checkout_funds(db, u)),
+            После_покупки=rub(checkout_funds(db, u) - o.amount),
         ).note(DEMO)
         v.btn(tr("Подтвердить покупку"), "confirm", o.id, i, icon="confirm")
     return v.btn(tr("Изменить количество"), "change", o.id, i, icon="back").btn(

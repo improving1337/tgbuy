@@ -1,10 +1,13 @@
 import re
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from time import time
 
 from .catalog import units
-from .finance import log, resolve
+from .deposits import credit
+from .finance import approve, converted, credit_ref, log, resolve
 from .icons import ICONS
+from .loyalty import percent, tier
 from .models import (
     Audit,
     Config,
@@ -13,6 +16,7 @@ from .models import (
     Product,
     Promo,
     Review,
+    RocketInvoice,
     Ticket,
     Unit,
     User,
@@ -102,6 +106,32 @@ def promo_values(text):
     )
 
 
+def verified_reward(db, buyer, external_id, paid):
+    if (
+        not buyer.parent
+        or buyer.id <= 0
+        or buyer.parent <= 0
+        or buyer.parent == buyer.id
+        or buyer.blocked
+    ):
+        raise ValueError
+    if (
+        not re.fullmatch(r"[a-zA-Z0-9_-]{1,60}", external_id)
+        or not 1 <= paid <= 1000000
+    ):
+        raise ValueError
+    if any(
+        a.action == "reward" and a.details["args"][0] == external_id.upper()
+        for a in db.all(Audit)
+    ):
+        raise ValueError
+    parent = db[User][buyer.parent]
+    reward = percent(paid, tier(db, parent, True)[0][2])
+    if not reward or parent.blocked:
+        raise ValueError
+    return [external_id.upper(), buyer.id, paid, parent.id, reward]
+
+
 def apply(db, admin, action, reason):
     kind, *a = action
     if kind == "setting":
@@ -146,6 +176,22 @@ def apply(db, admin, action, reason):
             log(db, u, "adjust", val)
     elif kind == "refund":
         refund(db, db[Order][a[0]])
+    elif kind == "reward":
+        if a != verified_reward(db, db[User][a[1]], a[0], a[2]):
+            raise ValueError
+        parent = db[User][a[3]]
+        credit_ref(parent, a[4])
+        log(db, parent, "reward", a[4])
+    elif kind == "pay":
+        p = db[Payment][a[0]]
+        if a[1:] != [p.uid, p.amount, p.cents]:
+            raise ValueError
+        approve(db, p, admin)
+    elif kind == "convert":
+        bill = db[RocketInvoice][a[0]]
+        if time() > a[4] or bill.uid != a[1] or converted(bill.cents, a[2]) != a[3]:
+            raise ValueError
+        credit(db, bill, a[2])
     elif kind == "payment":
         p = db[Payment][a[0]]
         resolve(db, db[User][p.uid], p, a[1])

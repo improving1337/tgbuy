@@ -10,12 +10,13 @@ from aiogram.types import CallbackQuery, ErrorEvent, Message, Update
 from .config import settings
 from .controller import interact
 from .db import transaction
-from .deposits import synchronize
+from .deposits import sync_payout, synchronize
 from .keyboards import inline_keyboard, reply_keyboard
 from .middleware import SerializeChat
 from .models import User
-from .ui.deposits import detail
+from .ui.deposits import detail, payout_detail, preview
 from .ui.texts import ERROR
+from .xrocket import GatewayError, api
 
 
 async def deliver(msg, edit, screen, icons):
@@ -62,13 +63,28 @@ async def handle(event: Message | CallbackQuery, event_update: Update, bot_name:
             await msg.answer(alert)
         return
     if screen.get("request"):
-        invoice_id, action = screen["request"]
-        success = await synchronize(invoice_id, user.id, action)
+        kind, identifier, action = screen["request"]
+        if kind == "rate":
+            try:
+                rate = await api.rub_rate()
+            except GatewayError:
+                rate = None
+        elif kind == "payout":
+            success = await sync_payout(identifier, action == "submit")
+        else:
+            success = await synchronize(identifier, user.id, action)
         async with transaction() as db:
             buyer = db[User][user.id]
             if buyer.screen.get("token") != screen["token"] or buyer.blocked:
                 return
-            view = detail(db, buyer, invoice_id, not success)
+            if kind == "rate":
+                view = preview(db, buyer, identifier, action, rate)
+            elif kind == "payout":
+                view = payout_detail(
+                    db, buyer, identifier, buyer.id in settings.admin_ids, not success
+                )
+            else:
+                view = detail(db, buyer, identifier, not success)
             buyer.screen = screen = {**asdict(view), "token": token_hex(8)}
     await deliver(msg, cb, screen, icons)
 

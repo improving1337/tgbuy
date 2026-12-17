@@ -18,10 +18,13 @@ def report(db, index=0, dashboard=False):
         datetime.min,
     ][index]
     end = today if index == 1 else today + timedelta(days=1)
-    users = list(db.all(User))
+    users = [u for u in db.all(User) if u.id > 0]
     sales = [o for o in completed(db) if start <= o.finished < end]
     total = sum(o.amount for o in sales)
-    stock = [x for x in db.all(Unit) if not x.delivery and (not x.retired)]
+    active = {p.id for p in db.all(Product) if p.status != "archive"}
+    stock = [
+        x for x in db.all(Unit) if x.pid in active and not x.delivery and not x.retired
+    ]
     v = View()
     if dashboard:
         return (
@@ -80,21 +83,24 @@ def report(db, index=0, dashboard=False):
             sum(
                 x.amount
                 for x in db.all(Entry)
-                if x.kind == "deposit" and start <= x.date < end
+                if x.id > db.cfg.get("last_demo_entry", 0)
+                and x.kind == "deposit"
+                and start <= x.date < end
             )
         ),
         Основные_балансы=rub(sum(u.cash for u in users)),
         Реферальные_балансы=rub(sum(u.ref for u in users)),
         Заявок_на_вывод=sum(
-            p.kind == "withdraw" and start <= p.date < end for p in db.all(Payment)
+            p.kind == "withdraw" and p.reference is not None and start <= p.date < end
+            for p in db.all(Payment)
         ),
     )
     ids = {x.pid for x in stock}
     v.block(
         tr("Склад"),
-        Позиций=len(db[Product]),
+        Позиций=len(active),
         В_наличии=tr("{0} шт.", len(stock)),
-        Без_остатка=sum(p.id not in ids for p in db.all(Product)),
+        Без_остатка=len(active - ids),
     )
     choices = [b(label, "astats", i, icon="history") for i, label in enumerate(PERIODS)]
     return v.row(*choices[:2]).row(*choices[2:]).back("admin")
