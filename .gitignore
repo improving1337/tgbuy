@@ -1,9 +1,0 @@
-.env*
-.venv
-.runtime
-.git
-**/__pycache__
-.pytest_cache
-.ruff_cache
-!.env.example
-wheels/*.whl
