@@ -43,6 +43,7 @@ class View:
     rows: list = field(default_factory=list)
     input: list | None = None
     reply: bool = False
+    plain_emoji: bool = False
     request: list | None = None
 
     def block(self, title="", **fields):

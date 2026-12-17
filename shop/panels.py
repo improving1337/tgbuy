@@ -31,6 +31,11 @@ async def notice(bot, uid, text):
 
 
 async def show_panel(msg, uid, screen, icons, active):
+    def body(premium):
+        if screen.get("plain_emoji"):
+            return screen["text"]
+        return render(screen["text"], premium)
+
     bot = msg.bot
     chat = msg.chat.id
     if active > 0:
@@ -39,7 +44,7 @@ async def show_panel(msg, uid, screen, icons, active):
                 await bot.edit_message_text(
                     chat_id=chat,
                     message_id=active,
-                    text=render(screen["text"], premium),
+                    text=body(premium),
                     parse_mode="HTML",
                     reply_markup=inline_keyboard(screen, icons, premium),
                 )
@@ -63,7 +68,7 @@ async def show_panel(msg, uid, screen, icons, active):
         try:
             sent = await bot.send_message(
                 chat,
-                render(screen["text"], premium),
+                body(premium),
                 parse_mode="HTML",
                 reply_markup=markup,
             )

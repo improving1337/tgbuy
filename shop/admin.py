@@ -137,6 +137,15 @@ def apply(db, admin, action, reason):
     if kind == "setting":
         k, val = a
         db[Config][1].values = {**db.cfg, k: setting(db.cfg, k, val)}
+    elif kind == "start_link":
+        code, body = a
+        links = dict(db.cfg["start_links"])
+        if body is None:
+            links.pop(code, None)
+        else:
+            links[code] = body
+        db[Config][1].values = {**db.cfg, "start_links": links}
+        a = [code]
     elif kind == "batch":
         pid, name, price, files = a
         if not isinstance(files, list) or not 1 <= len(files) <= 500:

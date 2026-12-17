@@ -5,6 +5,7 @@ from .access import restriction
 from .models import Audit, Order, User, now
 from .ui.base import home
 from .ui.management import manage
+from .ui.start_links import greeting, manage_links
 from .ui.texts import INVALID, MENU, STALE, TEXT_ONLY
 from .user import route
 
@@ -77,7 +78,10 @@ def interact(
         return None, STALE
     try:
         if key in ("start", "home"):
-            v = home(db, u, display_name or name)
+            special = greeting(db, message) if key == "start" else None
+            v = special or home(db, u, display_name or name)
+        elif key.startswith("alink"):
+            v = manage_links(db, key, args, text, bot)
         elif key.startswith("a"):
             v = manage(db, u, key, args, text)
         else:

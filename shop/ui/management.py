@@ -37,6 +37,7 @@ PROPS = dict(
 )
 ROOT = ["admin"]
 ACTIONS = dict(
+    start_link=tr("Стартовое сообщение"),
     convert=tr("Зачислить старый счёт"),
     pay=tr("Выплатить через xRocket"),
     reward=tr("Подтвердить реферальное начисление"),
@@ -65,6 +66,8 @@ def listing(v, title, items, i, route, render):
 def describe(action):
     kind, *a = action
     title = ACTIONS[kind]
+    if kind == "start_link":
+        return f"{title} · {a[0]}"
     if kind == "batch":
         return tr(
             "Добавить {0} · {1} шт. по {2}. Подтверждаю проверку содержимого и прав на распространение.",
@@ -687,6 +690,8 @@ def manage(db, u, key, args, text):
     if key in ("ainfo", "asettings"):
         info = key == "ainfo"
         v.block(tr("Информация") if info else tr("Настройки"))
+        if not info:
+            v.btn(tr("Стартовые сообщения"), "alinks", 0, icon="edit")
         for k in PAGES if info else FIELDS:
             label = PAGES[k][0] if info else FIELDS[k]
             val = format_setting(k, db.cfg[k])

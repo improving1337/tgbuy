@@ -12,6 +12,8 @@ def initialize(db):
     if not db[Config]:
         db.add(Config, values={**DEFAULTS, "icons": settings.emoji_ids})
     config = db[Config][1]
+    if "start_links" not in db.cfg:
+        config.values = {**db.cfg, "start_links": DEFAULTS["start_links"]}
     if not db.cfg.get("news"):
         config.values = {**db.cfg, "news": DEFAULTS["news"]}
     if (
