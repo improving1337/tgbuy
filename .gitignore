@@ -1,9 +1,0 @@
-.env
-.env.*
-!.env.example
-*.sqlite3*
-.venv/
-__pycache__/
-.pytest_cache/
-.ruff_cache/
-wheels/
