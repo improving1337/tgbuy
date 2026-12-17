@@ -135,7 +135,7 @@ async def handle(
             bot_name,
             event_update.update_id,
             files=files,
-            display_name=user.full_name,
+            display_name=user.first_name,
         )
         icons = db.cfg["icons"]
         if screen and screen.get("request") and screen["request"][0] == "support":

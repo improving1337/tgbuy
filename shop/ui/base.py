@@ -111,13 +111,13 @@ class View:
 def home(db, user, display_name):
     return (
         View(reply=True)
+        .note(tr("👋 <b>{0} — цифровой маркет</b>", e(db.cfg["title"])))
         .note(
             tr(
-                "👋 {0}, добро пожаловать в <b>{1}</b>",
+                "Рады видеть вас, {0}!\n├ Баланс: <b>{1}</b>\n└ Статус: Покупатель",
                 e(display_name),
-                e(db.cfg["title"]),
+                rub(user.total),
             )
         )
-        .note(tr("Баланс: <b>{0}</b>", rub(user.total)))
         .note(e(db.cfg["welcome"]))
     )
