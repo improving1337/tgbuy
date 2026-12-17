@@ -186,6 +186,7 @@ def account(db, u, key, args, text, bot):
         return opfilter(u)
     if key == "promo":
         if text is None:
+            v.block(tr("Промокод"))
             for a in db.all(Activation):
                 if a.uid == u.id and (not a.used):
                     promo = db[Promo][a.code]
@@ -193,14 +194,14 @@ def account(db, u, key, args, text, bot):
                         v.note(
                             tr(
                                 "{0} · {1} · от {2}",
-                                e(promo.name),
+                                f"<code>{e(promo.name)}</code>",
                                 TYPES[promo.kind],
                                 rub(promo.minimum),
                             )
                         )
                         if len(v.text) > 1800:
                             break
-            return v.block(tr("Промокод")).ask(
+            return v.ask(
                 tr("Введите промокод магазина."),
                 ["promo"],
                 ["profile"],

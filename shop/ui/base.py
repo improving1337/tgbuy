@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 from html import escape
 
 from ..catalog import page
+from ..icons import GLYPHS, SYMBOL, section
 from .locale_ru import tr
 
 
@@ -45,11 +46,26 @@ class View:
     request: list | None = None
 
     def block(self, title="", **fields):
-        lines = [f"<b>{e(title)}</b>"] if title else []
+        lines = []
+        if title:
+            title = str(title)
+            icon = (
+                ""
+                if title.startswith(tuple(GLYPHS))
+                else SYMBOL["home" if self.reply else section(title)] + " "
+            )
+            lines.append(f"{icon}<b>{e(title)}</b>")
         for i, (k, v) in enumerate(fields.items()):
+            tag = (
+                "code"
+                if "ID" in k
+                or k
+                in ("Код", "Код_ошибки", "Номер_запроса", "Промокод", "clientPayoutId")
+                else "b"
+            )
             lines.append(
                 ("└" if i == len(fields) - 1 else "├")
-                + f" {tr(k.replace('_', ' '))}: <b>{e(v)}</b>"
+                + f" {tr(k.replace('_', ' '))}: <{tag}>{e(v)}</{tag}>"
             )
         self.note("\n".join(lines))
         return self

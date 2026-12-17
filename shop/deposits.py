@@ -12,6 +12,7 @@ from . import banka, db
 from .config import settings
 from .finance import converted, from_usdt, log, quote, release
 from .models import Payment, RocketInvoice, User, now
+from .panels import notice
 from .xrocket import FINAL, PENDING, GatewayError, api
 
 
@@ -149,9 +150,11 @@ async def synchronize(identifier, uid, action, bot=None):
         from .ui.locale_ru import tr
 
         try:
-            await bot.send_message(
+            await notice(
+                bot,
                 uid,
-                tr(
+                "✅ "
+                + tr(
                     "На основной баланс зачислено <b>{0}</b>. Счёт #{1}.",
                     rub(credited),
                     identifier,
@@ -208,7 +211,7 @@ async def remind(bot, identifier):
         uid = bill.uid
         text = reminder(bill)
     try:
-        await bot.send_message(uid, text)
+        await notice(bot, uid, text)
     except TelegramAPIError:
         logging.warning("Could not send invoice reminder %s", identifier)
 

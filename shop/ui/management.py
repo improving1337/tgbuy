@@ -3,7 +3,7 @@ from datetime import timedelta
 from ..admin import apply, promo_values, setting, verified_reward
 from ..catalog import units
 from ..config import settings
-from ..icons import ICONS
+from ..icons import ICONS, icon_id
 from ..loyalty import completed, spent, tier
 from ..models import (
     Activation,
@@ -245,7 +245,7 @@ def format_setting(k, val):
     if k == "icons":
         return "\n".join(
             (
-                f"{name} · {label} = {val.get(name, '—')}"
+                f"{name} · {label} = {icon_id(name, val)}"
                 for name, label in ICONS.items()
             )
         )
@@ -423,7 +423,8 @@ def manage(db, u, key, args, text):
                 raise ValueError
             return reason(["user", x.id, "cash", change], back)
         v.block(
-            tr("Пользователь #{0}", x.id),
+            tr("Пользователь"),
+            Telegram_ID=x.id,
             Никнейм=x.name,
             Регистрация=date(x.date),
             Статус=tr("Заблокирован") if x.blocked else tr("Активен"),
@@ -636,7 +637,8 @@ def manage(db, u, key, args, text):
     if key == "apromo":
         p = db[Promo][args[0]]
         v.block(
-            p.name,
+            tr("Промокод"),
+            Код=p.name,
             Тип=TYPES[p.kind],
             Размер=f"{p.value}%" if p.kind == "percent" else rub(p.value),
             Действует_по=date(p.expires - timedelta(days=1)),
@@ -704,7 +706,11 @@ def manage(db, u, key, args, text):
         val = db.cfg[k]
         back = ["ainfo" if k in PAGES else "asettings"]
         v.block(PAGES[k][0] if k in PAGES else FIELDS[k]).note(
-            e(format_setting(k, val))
+            (
+                f"<code>{e(format_setting(k, val))}</code>"
+                if k == "icons"
+                else e(format_setting(k, val))
+            )
         )
         if isinstance(val, bool):
             return v.btn(

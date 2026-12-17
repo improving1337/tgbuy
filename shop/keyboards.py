@@ -5,13 +5,13 @@ from aiogram.types import (
     ReplyKeyboardMarkup,
 )
 
-from .icons import MENU_ICONS
+from .icons import MENU_ICONS, button
 from .ui.texts import MENU
 
 
-def reply_keyboard(icons):
+def reply_keyboard(icons, premium=True):
     buttons = [
-        KeyboardButton(text=label, icon_custom_emoji_id=icons.get(key))
+        KeyboardButton(**button(label, key, [MENU[label]], icons, premium))
         for label, key in zip(MENU, MENU_ICONS)
     ]
     return ReplyKeyboardMarkup(
@@ -21,7 +21,7 @@ def reply_keyboard(icons):
     )
 
 
-def inline_keyboard(screen, icons):
+def inline_keyboard(screen, icons, premium=True):
     rows = []
     for i, row in enumerate(screen["rows"]):
         buttons = []
@@ -33,8 +33,15 @@ def inline_keyboard(screen, icons):
             )
             buttons.append(
                 InlineKeyboardButton(
-                    text=label, icon_custom_emoji_id=icons.get(key), **target
+                    **button(label, key, route, icons, premium), **target
                 )
             )
         rows.append(buttons)
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+
+
+# Reply buttons send their visible text, including fallback emoji.
+MENU_LABELS = {label: label for label in MENU}
+for label, key in zip(MENU, MENU_ICONS):
+    fallback = button(label, key, [MENU[label]], {}, False)
+    MENU_LABELS[fallback["text"]] = label

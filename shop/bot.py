@@ -15,34 +15,15 @@ from .config import settings
 from .controller import interact
 from .db import transaction
 from .deposits import sync_payout, synchronize
-from .keyboards import inline_keyboard, reply_keyboard
+from .keyboards import MENU_LABELS
 from .middleware import SerializeChat
 from .models import Order, Unit, User
+from .panels import notice, remember, show_panel
 from .ui.deposits import detail, payout_detail, preview
 from .ui.locale_ru import tr
 from .ui.texts import ERROR
 from .uploads import archive
 from .xrocket import GatewayError, api
-
-
-async def deliver(msg, edit, screen, icons):
-    for ids in [icons, {}] if icons else [{}]:
-        kb = reply_keyboard(ids) if screen["reply"] else inline_keyboard(screen, ids)
-        if edit and not screen["reply"]:
-            try:
-                await msg.edit_text(screen["text"], reply_markup=kb)
-                return
-            except TelegramBadRequest as exc:
-                if "not modified" in exc.message:
-                    return
-                if ids:
-                    continue
-        try:
-            await msg.answer(screen["text"], reply_markup=kb)
-            return
-        except TelegramBadRequest:
-            if not ids:
-                raise
 
 
 async def send_order(msg, uid, oid):
@@ -62,9 +43,10 @@ async def send_order(msg, uid, oid):
             group = files[i : i + 10]
             caption = tr("Заказ #{0}", oid)
             if len(group) == 1:
-                await msg.answer_document(group[0], caption=caption)
+                sent = await msg.answer_document(group[0], caption=caption)
+                await remember(uid, msg.chat.id, sent.message_id, content=True)
             else:
-                await msg.answer_media_group(
+                sent = await msg.answer_media_group(
                     [
                         InputMediaDocument(
                             media=file, caption=caption if j == 0 else None
@@ -72,12 +54,16 @@ async def send_order(msg, uid, oid):
                         for j, file in enumerate(group)
                     ]
                 )
+                await remember(uid, msg.chat.id, sent[-1].message_id, content=True)
     except TelegramAPIError:
-        await msg.answer(
-            tr(
+        await notice(
+            msg.bot,
+            uid,
+            "⚠️ "
+            + tr(
                 "Не удалось отправить все архивы заказа #{0}. Откройте «История покупок» → «Получить ZIP» или напишите в поддержку. Повторная выдача бесплатна.",
                 oid,
-            )
+            ),
         )
 
 
@@ -88,6 +74,12 @@ async def handle(
     msg = event.message if cb else event
     user = event.from_user
     files = None
+    menu = None
+    if not cb and msg.text and not msg.reply_to_message and not msg.forward_origin:
+        menu = MENU_LABELS.get(msg.text)
+        if menu:
+            with suppress(TelegramAPIError):
+                await msg.delete()
     if not cb and msg.document and user.id in settings.admin_ids:
         async with transaction() as db:
             owner = db[User].get(user.id)
@@ -97,17 +89,23 @@ async def handle(
                 and (owner.screen.get("input") or [None])[0] == "aunits"
             )
         if not uploading:
-            await msg.answer(
-                tr("Откройте /admin → Добавить товары и перейдите к загрузке ZIP.")
+            await notice(
+                msg.bot,
+                user.id,
+                "ℹ️ "
+                + tr("Откройте /admin → Добавить товары и перейдите к загрузке ZIP."),
             )
             return
         try:
             files = [await archive(part) for part in (album or [msg])]
         except ValueError:
-            await msg.answer(
-                tr(
+            await notice(
+                msg.bot,
+                user.id,
+                "ℹ️ "
+                + tr(
                     "Группа не добавлена. Проверьте, что каждый файл — непустой ZIP без пароля до 20 МБ."
-                )
+                ),
             )
             return
     async with transaction() as db:
@@ -115,7 +113,7 @@ async def handle(
             db,
             user.id,
             "@" + user.username if user.username else "—",
-            "" if cb else (msg.text or "").strip(),
+            "" if cb else menu or (msg.text or "").strip(),
             event.data if cb else None,
             settings.admin_ids,
             bot_name,
@@ -123,17 +121,18 @@ async def handle(
             files=files,
         )
         icons = db.cfg["icons"]
+        active = db[User][user.id].panels.get(str(msg.chat.id), 0) if cb or menu else 0
     if cb:
         with suppress(TelegramBadRequest):
             await event.answer(alert, show_alert=bool(alert))
     if alert:
         if not cb:
-            await msg.answer(alert)
+            await notice(msg.bot, user.id, "⚠️ " + alert)
         return
     while screen.get("request"):
         kind, identifier, action = screen["request"]
         if kind == "documents":
-            await deliver(msg, cb, screen, icons)
+            await show_panel(msg, user.id, screen, icons, active)
             await send_order(msg, user.id, identifier)
             return
         if kind == "rate":
@@ -158,7 +157,7 @@ async def handle(
             else:
                 view = detail(db, buyer, identifier, not success)
             buyer.screen = screen = {**asdict(view), "token": token_hex(8)}
-    await deliver(msg, cb, screen, icons)
+    await show_panel(msg, user.id, screen, icons, active)
 
 
 async def error(event: ErrorEvent):
@@ -168,7 +167,7 @@ async def error(event: ErrorEvent):
         msg = event.update.callback_query.message
     if msg:
         with suppress(TelegramBadRequest, TelegramForbiddenError):
-            await msg.answer(ERROR)
+            await notice(msg.bot, msg.chat.id, "⚠️ " + ERROR)
     return True
 
 

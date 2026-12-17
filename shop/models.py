@@ -47,6 +47,7 @@ class User(Record):
     seen: Mapped[datetime] = col(default_factory=now)
     filters: Mapped[dict] = col(default_factory=dict)
     screen: Mapped[dict] = col(default_factory=dict)
+    panels: Mapped[dict] = col(default_factory=dict)
     update: Mapped[int] = col(default=0)
 
     @property
