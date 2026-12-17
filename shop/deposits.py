@@ -47,11 +47,17 @@ def create_bank(store, user, rubles, method):
     if (
         not banka.enabled()
         or method not in banka.METHODS
-        or not store.cfg["low"] <= rubles <= min(store.cfg["high"], 1000000)
+        or not store.cfg["low"] <= rubles <= min(store.cfg["high"], banka.MAX_CREDIT)
     ):
         raise ValueError
     return save_invoice(
-        store, user, rubles, rubles * (100 + banka.FEE), method, None, None
+        store,
+        user,
+        rubles,
+        rubles * (100 + banka.FEE),
+        method,
+        None,
+        rubles * banka.FEE,
     )
 
 
@@ -70,7 +76,7 @@ def save_invoice(store, user, rubles, cents, method, rate, fee):
         testnet=settings.xrocket_testnet,
         cents=cents,
         rubles=rubles,
-        fee_rub=fee,
+        fee_kopecks=fee,
         rate=rate,
     )
 

@@ -187,6 +187,7 @@ class RocketInvoice(Record):
 
     rubles: Mapped[int | None] = col(default=None)
     fee_rub: Mapped[int | None] = col(default=None)
+    fee_kopecks: Mapped[int | None] = col(default=None)
     rate: Mapped[str | None] = col(default=None)
     credited_at: Mapped[datetime | None] = col(default=None)
     method: Mapped[str] = col(default="xrocket")

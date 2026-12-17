@@ -27,9 +27,9 @@ def reserve(db, u):
 
 
 def quote(c, n, rate, out=False):
-    fee = 0 if out else percent(n, c["fee"])
+    fee = 0 if out else percent(n * 100, c["fee"])
     cents = int(
-        (Decimal((n + fee) * 100) / Decimal(rate)).to_integral_value(
+        (Decimal(n * 100 + fee) / Decimal(rate)).to_integral_value(
             rounding=ROUND_DOWN if out else ROUND_CEILING
         )
     )
@@ -155,8 +155,13 @@ def eligible(db, u, total):
 def from_usdt(c, cents, rate):
     if cents < 1:
         raise ValueError
-    total = converted(cents, rate)
-    net = (total * 10000 + (10000 + c["fee"]) // 2) // (10000 + c["fee"])
+    # Explicit USDT input fixes the amount charged. The wallet holds whole RUB.
+    gross_kopecks = Decimal(cents) * Decimal(rate)
+    net = int(
+        (gross_kopecks * 100 / (10000 + c["fee"])).to_integral_value(
+            rounding=ROUND_HALF_UP
+        )
+    )
     if not c["low"] <= net <= c["high"]:
         raise ValueError
-    return net, total - net
+    return net, percent(net * 100, c["fee"])

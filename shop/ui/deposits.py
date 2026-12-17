@@ -46,6 +46,9 @@ def reminder(bill):
 
 
 BANK_ERRORS = {
+    "extra_fee": tr(
+        "Banka Bot добавил вторую комиссию. Оплата остановлена. Выберите другой способ или обратитесь в поддержку."
+    ),
     "amount_not_supported": tr("Сумма вне лимитов Banka Bot. Введите другую сумму."),
     "method_unavailable": tr(
         "Banka Bot не поддерживает этот способ для выбранной суммы или магазина. Выберите другой способ."
@@ -144,6 +147,10 @@ def detail(db, u, identifier, failed=False):
         raise ValueError
     if item.method in banka.METHODS:
         return bank_detail(u, item, failed)
+    fee = (
+        item.fee_kopecks if item.fee_kopecks is not None else (item.fee_rub or 0) * 100
+    )
+    gross = bank_total((item.rubles or 0) * 100 + fee)
     if item.status == "active" and item.link and item.rubles:
         v = View().block(tr("Платёж создан!"))
         v.note(
@@ -151,7 +158,7 @@ def detail(db, u, identifier, failed=False):
                 "Пополнение баланса → <b>{0}</b>\nК оплате: <b>{1} USDT</b> (≈ {2})",
                 e(u.name if u.name != "—" else u.id),
                 amount(item.cents),
-                rub(item.rubles),
+                gross,
             )
         )
         v.note(
@@ -174,8 +181,8 @@ def detail(db, u, identifier, failed=False):
         **(
             dict(
                 Сумма=rub(item.rubles),
-                Комиссия=rub(item.fee_rub),
-                Итого=rub(item.rubles + item.fee_rub),
+                Комиссия=bank_total(fee),
+                Итого=gross,
                 Курс=rate_text(item.rate),
             )
             if item.rate
@@ -320,18 +327,15 @@ def preview(db, u, purpose, n, rate):
     v = View().block(
         tr("Подтвердите заявку"),
         Сумма=rub(n),
-        **(
-            dict(Telegram_ID=u.id, Источник=tr("Реферальный баланс"))
-            if out
-            else dict(Комиссия=rub(fee), Итого=rub(n + fee))
-        ),
+        Telegram_ID=u.id,
+        Источник=tr("Реферальный баланс"),
         Курс=rate_text(rate),
-        **({tr("К выплате") if out else tr("К оплате"): usdt(cents)}),
+        К_выплате=usdt(cents),
     )
     v.note(mode() + " · " + tr("Подтвердите курс в течение 2 минут."))
     return v.btn(
-        tr("Подтвердить") if out else tr("Создать счёт"),
-        "xwithdraw" if out else "xcreate",
+        tr("Подтвердить"),
+        "xwithdraw",
         n,
         rate,
         fee,
@@ -369,7 +373,7 @@ def deposits(db, u, key, args, text):
             return v.block(tr("Способы пополнения временно недоступны.")).back(
                 "deposit"
             )
-        low, high = c["low"], min(c["high"], 1000000)
+        low, high = c["low"], min(c["high"], banka.MAX_CREDIT)
         if not choice and text is None:
             v.block(
                 tr("Пополнение через {0}", METHOD[method]),
