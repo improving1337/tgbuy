@@ -2,8 +2,9 @@ import re
 from decimal import Decimal
 from time import time
 
+from .. import banka
 from ..config import settings
-from ..deposits import create, invoices
+from ..deposits import create, create_bank, invoices
 from ..finance import converted, from_usdt, quote, reserve, resolve, withdraw
 from ..models import Payment, RocketInvoice
 from ..xrocket import PENDING, amount
@@ -12,13 +13,82 @@ from .locale_ru import tr
 from .texts import WITHDRAW
 
 STATES = {
-    "creating": tr("Ожидает ответа xRocket"),
+    "creating": tr("Ожидает ответа платёжной системы"),
     "active": tr("Ожидает оплаты"),
     "paid": tr("Оплачен"),
     "partially_paid": tr("Частичная оплата"),
     "expired": tr("Истёк срок действия"),
     "cancelled": tr("Отменён"),
 }
+
+
+METHOD = {"sbp": tr("СБП"), "card": tr("Карта"), "xrocket": "xRocket"}
+
+
+def bank_total(cents):
+    whole, fraction = divmod(cents, 100)
+    value = f"{whole:,}".replace(",", " ")
+    return value + (f".{fraction:02d}" if fraction else "") + " ₽"
+
+
+def reminder(bill):
+    if bill.status == "active":
+        return tr(
+            "⏳ <b>Оплата не подтверждена</b>\n\n💰 Сумма: {0}\n💳 Способ: {1}\n\nЕсли вы уже оплатили счёт, не платите повторно. Проверьте статус в истории счетов или напишите в поддержку.",
+            rub(bill.rubles),
+            METHOD[bill.method],
+        )
+    return tr(
+        "❌ <b>Платёж не прошёл</b>\n\n💰 Сумма: {0}\n💳 Способ: {1}\n\nДеньги не списались — можно попробовать ещё раз. Если списание видно в банке — напишите в поддержку, разберёмся.",
+        rub(bill.rubles),
+        METHOD[bill.method],
+    )
+
+
+def bank_detail(u, item, failed):
+    v = View()
+    if item.status == "active":
+        v.block(tr("Платёж создан!")).note(
+            tr(
+                "Пополнение баланса → <b>{0}</b>\nСпособ: <b>{1}</b>\nК оплате: <b>{2}</b>",
+                e(u.name if u.name != "—" else u.id),
+                METHOD[item.method],
+                bank_total(item.cents),
+            )
+        )
+        v.note(
+            tr(
+                "После оплаты на баланс автоматически поступит <b>{0}</b>.",
+                rub(item.rubles),
+            )
+        )
+        if not failed:
+            v.btn(tr("Оплатить"), "url", item.link, icon="wallet")
+    else:
+        v.block(
+            tr("Счёт на пополнение #{0}", item.id),
+            Способ=METHOD[item.method],
+            Сумма=rub(item.rubles),
+            К_оплате=bank_total(item.cents),
+            Статус=STATES[item.status],
+        )
+        if item.credited_at:
+            v.block(
+                tr("Зачислено на основной баланс"),
+                Сумма=rub(item.rubles),
+                Основной_баланс=rub(u.cash),
+            )
+        elif item.status in ("cancelled", "expired"):
+            v.note(
+                tr(
+                    "Счёт недоступен. Проверьте сумму или выберите другой способ оплаты."
+                )
+            ).btn(tr("Пополнить баланс"), "deposit", icon="wallet")
+    if failed:
+        v.note(tr("Не удалось проверить статус. Повторите проверку позже."))
+    if item.status in PENDING:
+        v.btn(tr("Проверить оплату"), "xcheck", item.id, icon="refresh")
+    return v.btn(tr("В меню"), "home", icon="back")
 
 
 def usdt(cents):
@@ -41,6 +111,8 @@ def detail(db, u, identifier, failed=False):
     item = db[RocketInvoice][identifier]
     if item.uid != u.id or item.testnet != settings.xrocket_testnet:
         raise ValueError
+    if item.method in banka.METHODS:
+        return bank_detail(u, item, failed)
     if item.status == "active" and item.link and item.rubles:
         v = View().block(tr("Платёж создан!"))
         v.note(
@@ -245,21 +317,72 @@ def deposits(db, u, key, args, text):
         v.block(tr("Пополнение баланса")).note(
             tr("Текущий баланс: <b>{0}</b>", rub(u.total))
         )
-        if available(db):
+        if available(db) or banka.enabled():
             v.note(
                 tr("Чтобы пополнить баланс, выберите способ оплаты из вариантов ниже.")
             )
+        if available(db):
             provider = mode() if settings.xrocket_testnet else "xRocket"
             v.btn(f"{provider} [{c['fee'] / 100:g}%]", "xamount", icon="wallet")
-        else:
+        if banka.enabled():
+            for method in banka.METHODS:
+                v.btn(
+                    f"{METHOD[method]} [{banka.FEE}%]", "xbank", method, icon="wallet"
+                )
+        if not v.rows:
             v.note(tr("Способы пополнения временно недоступны."))
         return v.btn(tr("Отмена"), "profile", icon="cancel")
+    if key == "xbank":
+        method, *choice = args
+        if method not in banka.METHODS or not banka.enabled():
+            return v.block(tr("Способы пополнения временно недоступны.")).back(
+                "deposit"
+            )
+        low, high = c["low"], min(c["high"], 1000000)
+        if not choice and text is None:
+            v.block(
+                tr("Пополнение через {0}", METHOD[method]),
+                Комиссия=f"{banka.FEE}%",
+                Минимум=rub(low),
+                Максимум=rub(high),
+            )
+            for group in ((100, 250, 500), (1000, 2500, 5000)):
+                buttons = [
+                    b(rub(n), key, method, n, icon="wallet")
+                    for n in group
+                    if low <= n <= high
+                ]
+                if buttons:
+                    v.row(*buttons)
+            return v.ask(
+                tr(
+                    "Введите сумму зачисления в целых рублях. Комиссия добавится к сумме оплаты."
+                ),
+                [key, method],
+                ["deposit"],
+                ["profile"],
+            )
+        n = number(choice[0] if choice else text, low, high)
+        try:
+            bill = create_bank(db, u, n, method)
+        except ValueError:
+            return (
+                v.block(tr("Проверьте лимиты и открытые счета"))
+                .btn(tr("История счетов"), "xhistory", 0)
+                .back("deposit")
+            )
+        v.request = ["invoice", bill.id, "create"]
+        return v.block(tr("Создаём счёт")).back("deposit")
     if key == "xhistory":
         v.block(tr("История счетов"))
 
         def line(x):
             value = rub(x.rubles) if x.rubles else usdt(x.cents)
-            v.btn(f"#{x.id} · {value} · {STATES[x.status]}", "xdetail", x.id)
+            v.btn(
+                f"#{x.id} · {METHOD[x.method]} · {value} · {STATES[x.status]}",
+                "xdetail",
+                x.id,
+            )
 
         return v.paginate(invoices(db, u), args[0], ["xhistory"], line).btn(
             tr("К пополнению"), "deposit", icon="back"

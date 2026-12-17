@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     redis_url: str | None = None
     bot_token: SecretStr | None = None
     xrocket_token: SecretStr | None = None
+    banka_api_key: SecretStr | None = None
     xrocket_testnet: bool = False
     admin_ids: set[int] = set()
     emoji_ids: dict[str, str] = {}

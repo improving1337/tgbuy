@@ -51,7 +51,9 @@ def initialize(db):
         raise SystemExit(
             "Для тестовой и основной сети используйте разные базы данных. Проверьте DATABASE_URL и XROCKET_TESTNET."
         )
-    if settings.xrocket_token and "wallet_testnet" not in db.cfg:
+    if (
+        settings.xrocket_token or settings.banka_api_key
+    ) and "wallet_testnet" not in db.cfg:
         config.values = {**db.cfg, "wallet_testnet": settings.xrocket_testnet}
 
     if not db.cfg.get("zip_checkout"):

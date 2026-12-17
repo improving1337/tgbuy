@@ -8,7 +8,7 @@ from uuid import uuid4
 from aiogram.exceptions import TelegramAPIError
 from sqlalchemy import select
 
-from . import db
+from . import banka, db
 from .config import settings
 from .finance import converted, from_usdt, log, quote, release
 from .models import Payment, RocketInvoice, User, now
@@ -40,6 +40,22 @@ def create(store, user, rubles, rate, fee, exact_cents=None):
         current_fee, cents = quote(c, rubles, rate)
     if current_fee != fee:
         raise ValueError
+    return save_invoice(store, user, rubles, cents, "xrocket", rate, fee)
+
+
+def create_bank(store, user, rubles, method):
+    if (
+        not banka.enabled()
+        or method not in banka.METHODS
+        or not store.cfg["low"] <= rubles <= min(store.cfg["high"], 1000000)
+    ):
+        raise ValueError
+    return save_invoice(
+        store, user, rubles, rubles * (100 + banka.FEE), method, None, None
+    )
+
+
+def save_invoice(store, user, rubles, cents, method, rate, fee):
     recent = [
         x for x in invoices(store, user) if x.date > now() - timedelta(minutes=15)
     ]
@@ -48,7 +64,9 @@ def create(store, user, rubles, rate, fee, exact_cents=None):
     return store.add(
         RocketInvoice,
         uid=user.id,
-        reference=uuid4().hex,
+        reference=str(uuid4()) if method != "xrocket" else uuid4().hex,
+        method=method,
+        remind_at=now() + timedelta(hours=1),
         testnet=settings.xrocket_testnet,
         cents=cents,
         rubles=rubles,
@@ -65,7 +83,7 @@ def credit(store, bill, legacy_rate=None):
         or bill.credited_at
     ):
         raise ValueError
-    if not bill.rate:
+    if not bill.rate and bill.method == "xrocket":
         if not legacy_rate:
             raise ValueError
         bill.rate = legacy_rate
@@ -90,7 +108,8 @@ async def synchronize(identifier, uid, action, bot=None):
         if action == "create" and bill.status != "creating":
             raise GatewayError
     try:
-        result = await api.sync(bill, action)
+        gateway = api if bill.method == "xrocket" else banka
+        result = await gateway.sync(bill, action)
     except GatewayError:
         result = None
     async with db.transaction() as store:
@@ -104,12 +123,15 @@ async def synchronize(identifier, uid, action, bot=None):
             return False
         if row.status == "partially_paid" and result.status == "active":
             return True
+        if row.status == "creating" and result.status == "cancelled":
+            row.remind_at = None
         row.provider_id = result.provider_id
         row.status = result.status
         row.link = result.link
         if row.status == "paid":
             row.paid_at = now()
-            if row.rate:
+            row.remind_at = None
+            if row.rate or row.method in banka.METHODS:
                 credit(store, row)
                 credited = row.rubles
     if credited and bot:
@@ -159,6 +181,28 @@ async def sync_payout(pid, submit=False):
     return True
 
 
+async def remind(bot, identifier):
+    from .ui.deposits import reminder
+
+    async with db.transaction() as store:
+        bill = store[RocketInvoice][identifier]
+        if (
+            not bill.remind_at
+            or bill.remind_at > now()
+            or bill.status not in ("expired", "cancelled", "active")
+        ):
+            return
+        bill.remind_at = None
+        if not bill.provider_id or store[User][bill.uid].blocked:
+            return
+        uid = bill.uid
+        text = reminder(bill)
+    try:
+        await bot.send_message(uid, text)
+    except TelegramAPIError:
+        logging.warning("Could not send invoice reminder %s", identifier)
+
+
 async def poll_deposits(bot):
     while True:
         await asyncio.sleep(10)
@@ -166,12 +210,26 @@ async def poll_deposits(bot):
             async with db.sessions() as session:
                 cutoff = now() - timedelta(seconds=30)
                 stmt = (
-                    select(RocketInvoice.id, RocketInvoice.uid)
+                    select(RocketInvoice.id, RocketInvoice.uid, RocketInvoice.remind_at)
                     .where(
                         RocketInvoice.testnet == settings.xrocket_testnet,
-                        RocketInvoice.status.in_(PENDING),
+                        (
+                            RocketInvoice.status.in_(PENDING)
+                            | (
+                                (RocketInvoice.remind_at <= now())
+                                & RocketInvoice.status.in_(["expired", "cancelled"])
+                            )
+                        ),
+                        RocketInvoice.method.in_(
+                            (["xrocket"] if settings.xrocket_token else [])
+                            + (list(banka.METHODS) if banka.enabled() else [])
+                        ),
                         RocketInvoice.date < now() - timedelta(seconds=15),
-                        RocketInvoice.date > now() - timedelta(days=2),
+                        (RocketInvoice.date > now() - timedelta(days=2))
+                        | (
+                            (RocketInvoice.status == "active")
+                            & RocketInvoice.provider_id.is_not(None)
+                        ),
                         (RocketInvoice.checked_at.is_(None))
                         | (RocketInvoice.checked_at < cutoff),
                     )
@@ -193,13 +251,15 @@ async def poll_deposits(bot):
                         .limit(10)
                     )
                 )
-            for pid in payouts:
+            for pid in payouts if settings.xrocket_token else []:
                 await sync_payout(pid)
                 await asyncio.sleep(1)
-            for identifier, uid in batch:
-                await synchronize(identifier, uid, "check", bot)
+            for identifier, uid, due in batch:
+                ok = await synchronize(identifier, uid, "check", bot)
+                if ok and due and due <= now():
+                    await remind(bot, identifier)
                 await asyncio.sleep(1)
         except Exception as exc:
             logging.getLogger(__name__).warning(
-                "xRocket reconciliation: %s", type(exc).__name__
+                "Payment reconciliation: %s", type(exc).__name__
             )

@@ -22,7 +22,7 @@ from .account import operations, opfilter, referral_stats
 from .base import View, b, date, e, number, on, pct, rub
 from .buy import history, receipt
 from .community import respond, review, thread
-from .deposits import STATES, mode, payout_detail, rate_text, usdt
+from .deposits import METHOD, STATES, bank_total, payout_detail, rate_text, usdt
 from .locale_ru import tr
 from .reports import report
 from .texts import FIELDS, OP, PAGES, STATUS, TYPES, WITHDRAW
@@ -488,15 +488,18 @@ def manage(db, u, key, args, text):
         rows = [
             x for x in db.all(RocketInvoice) if x.testnet == settings.xrocket_testnet
         ]
-        v.block(mode(), Зачислено=rub(sum(x.rubles for x in rows if x.credited_at)))
+        v.block(
+            tr("Пополнения"),
+            Зачислено=rub(sum(x.rubles for x in rows if x.credited_at)),
+        )
         return listing(
             v,
-            tr("Счета xRocket"),
+            tr("Счета на пополнение"),
             rows,
             args[0],
             [key],
             lambda x: v.btn(
-                f"#{x.id} · {rub(x.rubles) if x.rubles else usdt(x.cents)} · {STATES[x.status]}",
+                f"#{x.id} · {METHOD[x.method]} · {rub(x.rubles) if x.rubles else usdt(x.cents)} · {STATES[x.status]}",
                 "axinvoice",
                 x.id,
             ),
@@ -516,22 +519,23 @@ def manage(db, u, key, args, text):
             ).btn(tr("Пересчитать в рубли"), "axconvert", x.id, icon="wallet")
         return (
             v.block(
-                tr("Счёт xRocket #{0}", x.id),
+                tr("Счёт на пополнение #{0}", x.id),
+                Способ=METHOD[x.method],
                 Рубли=rub(x.rubles) if x.rubles else "—",
                 Курс=rate_text(x.rate) if x.rate else "—",
                 Покупатель=x.uid,
-                Сумма=usdt(x.cents),
+                Сумма=usdt(x.cents) if x.method == "xrocket" else bank_total(x.cents),
                 Дата=date(x.date),
                 Статус=STATES[x.status],
-                ID_xRocket=x.provider_id or "—",
-                clientInvoiceId=x.reference,
+                ID_платежа=x.provider_id or "—",
+                Номер_запроса=x.reference,
             )
             .btn(tr("Покупатель"), "auser", x.uid, icon="user")
             .back("axinvoices", 0)
         )
     if key == "afinance":
-        if settings.xrocket_token or db[RocketInvoice]:
-            v.btn(tr("Счета xRocket"), "axinvoices", 0, icon="wallet")
+        if settings.xrocket_token or settings.banka_api_key or db[RocketInvoice]:
+            v.btn(tr("Счета на пополнение"), "axinvoices", 0, icon="wallet")
         return listing(
             v,
             tr("Финансы"),

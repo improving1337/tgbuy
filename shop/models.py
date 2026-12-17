@@ -189,3 +189,5 @@ class RocketInvoice(Record):
     fee_rub: Mapped[int | None] = col(default=None)
     rate: Mapped[str | None] = col(default=None)
     credited_at: Mapped[datetime | None] = col(default=None)
+    method: Mapped[str] = col(default="xrocket")
+    remind_at: Mapped[datetime | None] = col(default=None)

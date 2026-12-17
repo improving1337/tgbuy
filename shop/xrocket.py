@@ -26,7 +26,7 @@ def amount(cents: int) -> str:
 
 @dataclass(frozen=True)
 class RemoteInvoice:
-    provider_id: str
+    provider_id: str | None
     status: str
     link: str | None
 
