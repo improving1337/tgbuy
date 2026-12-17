@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import suppress
 from dataclasses import asdict
@@ -15,10 +16,11 @@ from .config import settings
 from .controller import interact
 from .db import transaction
 from .deposits import sync_payout, synchronize
-from .keyboards import MENU_LABELS
+from .keyboards import MENU_LABELS, ticket_keyboard
 from .middleware import SerializeChat
-from .models import Order, Unit, User
+from .models import Order, Ticket, Unit, User
 from .panels import notice, remember, show_panel
+from .ui.community import support_notice
 from .ui.deposits import detail, payout_detail, preview
 from .ui.locale_ru import tr
 from .ui.texts import ERROR
@@ -64,6 +66,20 @@ async def send_order(msg, uid, oid):
                 "Не удалось отправить все архивы заказа #{0}. Откройте «История покупок» → «Получить ZIP» или напишите в поддержку. Повторная выдача бесплатна.",
                 oid,
             ),
+        )
+
+
+async def notify_admin(bot, admin, tid, text, icons):
+    try:
+        await notice(
+            bot, admin, text, lambda premium: ticket_keyboard(tid, icons, premium)
+        )
+    except TelegramAPIError as exc:
+        logging.warning(
+            "Ticket #%s notification to admin %s failed: %s",
+            tid,
+            admin,
+            type(exc).__name__,
         )
 
 
@@ -122,6 +138,16 @@ async def handle(
             display_name=user.full_name,
         )
         icons = db.cfg["icons"]
+        if screen and screen.get("request") and screen["request"][0] == "support":
+            ticket = db[Ticket][screen["request"][1]]
+            notification = support_notice(ticket, db[User][user.id])
+            receivers = [
+                uid
+                for uid in settings.admin_ids
+                if uid > 0
+                and uid != user.id
+                and not (uid in db[User] and db[User][uid].blocked)
+            ]
         active = db[User][user.id].panels.get(str(msg.chat.id), 0) if cb or menu else 0
     if cb:
         with suppress(TelegramBadRequest):
@@ -132,6 +158,15 @@ async def handle(
         return
     while screen.get("request"):
         kind, identifier, action = screen["request"]
+        if kind == "support":
+            await asyncio.gather(
+                show_panel(msg, user.id, screen, icons, active),
+                *(
+                    notify_admin(msg.bot, admin, identifier, notification, icons)
+                    for admin in receivers
+                ),
+            )
+            return
         if kind == "documents":
             await show_panel(msg, user.id, screen, icons, active)
             await send_order(msg, user.id, identifier)

@@ -2,7 +2,7 @@ from dataclasses import asdict
 from secrets import token_hex
 
 from .access import restriction
-from .models import Audit, Order, User, now
+from .models import Audit, Order, Ticket, User, now
 from .ui.base import home
 from .ui.management import manage
 from .ui.start_links import greeting, manage_links
@@ -12,6 +12,13 @@ from .user import route
 
 def target(screen, message, callback):
     if callback:
+        # Notification buttons survive later navigation. Admin access is
+        # checked below before resolving the ticket.
+        if callback.startswith("ticket:"):
+            value = callback[7:]
+            if not value.isdecimal():
+                raise ValueError
+            return ["athread", int(value)], None
         token, i, j = callback.split(":")
         if token != screen.get("token") or not i.isdecimal() or not j.isdecimal():
             raise ValueError
@@ -73,6 +80,12 @@ def interact(
     elif not callback and not message:
         return None, TEXT_ONLY
     key, *args = path
+    if key == "athread" and args[0] not in db[Ticket]:
+        return None, STALE
+    if key in ("reviews", "write", "rate", "review", "areviews", "areview") or (
+        key in ("areason", "aapply") and args[0][0] == "review"
+    ):
+        return None, STALE
     # Do not apply an old admin preview after another administrator changed data.
     if key == "aapply" and u.screen.get("revision") != max(db[Audit], default=0):
         return None, STALE

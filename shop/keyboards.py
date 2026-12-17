@@ -6,6 +6,7 @@ from aiogram.types import (
 )
 
 from .icons import MENU_ICONS, button
+from .ui.locale_ru import tr
 from .ui.texts import MENU
 
 
@@ -14,8 +15,9 @@ def reply_keyboard(icons, premium=True):
         KeyboardButton(**button(label, key, [MENU[label]], icons, premium))
         for label, key in zip(MENU, MENU_ICONS)
     ]
+    buttons[0].style = "primary"
     return ReplyKeyboardMarkup(
-        keyboard=[buttons[i : i + 2] for i in range(0, 6, 2)],
+        keyboard=[buttons[:1], buttons[1:3], buttons[3:]],
         resize_keyboard=True,
         is_persistent=True,
     )
@@ -47,3 +49,14 @@ MENU_LABELS["🎁 " + next(iter(MENU))] = next(iter(MENU))
 for label, key in zip(MENU, MENU_ICONS):
     fallback = button(label, key, [MENU[label]], {}, False)
     MENU_LABELS[fallback["text"]] = label
+
+
+def ticket_keyboard(tid, icons, premium):
+    options = button(
+        tr("Открыть обращение"), "support", ["athread", tid], icons, premium
+    )
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(**options, callback_data=f"ticket:{tid}")]
+        ]
+    )

@@ -7,7 +7,6 @@ ICONS = dict(
     user=tr("Пользователь"),
     info=tr("Информация"),
     support=tr("Наушники"),
-    star=tr("Звезда"),
     group=tr("Группа"),
     wallet=tr("Кошелёк"),
     withdraw=tr("Стрелка вывода"),
@@ -25,7 +24,7 @@ ICONS = dict(
     stats=tr("Диаграмма"),
     search=tr("Поиск"),
 )
-MENU_ICONS = ["cart", "user", "group", "star", "info", "support"]
+MENU_ICONS = ["cart", "user", "group", "info", "support"]
 
 # TgAndroidIcons. The character is also Telegram's accessible fallback.
 PREMIUM = {
@@ -53,7 +52,6 @@ SYMBOL = dict(
     cart="📋",
     user="🏠",
     group="📢",
-    star="✏️",
     info="ℹ️",
     support="❓",
     wallet="📥",
@@ -112,7 +110,7 @@ def section(title):
         (("кабинет", "профиль", "добро пожаловать"), "home"),
         (("история", "журнал", "заказ #", "счёт #"), "history"),
         (("поддерж", "обращен", "вопрос", "faq"), "support"),
-        (("отзыв", "измен", "редакт"), "edit"),
+        (("измен", "редакт"), "edit"),
         (("настрой", "панель", "фильтр", "сортиров"), "settings"),
         (("реферал", "новост", "приглаш"), "group"),
         (("вывод", "выплат"), "withdraw"),
@@ -167,8 +165,6 @@ def button(label, key, route, overrides, premium):
         danger |= (
             action[0] == "product"
             and action[-2:] == ["status", "archive"]
-            or action[0] == "review"
-            and action[-1] == "reject"
             or action[0] == "user"
             and action[-2:] == ["blocked", True]
         )

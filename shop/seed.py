@@ -14,6 +14,13 @@ def initialize(db):
     config = db[Config][1]
     if "start_links" not in db.cfg:
         config.values = {**db.cfg, "start_links": DEFAULTS["start_links"]}
+    links = db.cfg["start_links"]
+    original = DEFAULTS["start_links"]["message1"]
+    if (
+        links.get("message1")
+        == original + " Не забудьте оставить отзыв — для нас важна ваша обратная связь."
+    ):
+        config.values = {**db.cfg, "start_links": {**links, "message1": original}}
     if not db.cfg.get("news"):
         config.values = {**db.cfg, "news": DEFAULTS["news"]}
     if (

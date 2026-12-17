@@ -13,7 +13,6 @@ from ..models import (
     Payment,
     Product,
     Promo,
-    Review,
     RocketInvoice,
     Ticket,
     User,
@@ -21,7 +20,7 @@ from ..models import (
 from .account import operations, opfilter, referral_stats
 from .base import View, b, date, e, number, on, pct, rub
 from .buy import history, receipt
-from .community import respond, review, thread
+from .community import respond, thread
 from .deposits import METHOD, STATES, bank_total, payout_detail, rate_text, usdt
 from .locale_ru import tr
 from .reports import report
@@ -595,36 +594,6 @@ def manage(db, u, key, args, text):
                 details={"args": args},
             )
         return result
-    if key == "areviews":
-        return listing(
-            v,
-            tr("Отзывы"),
-            [r for r in db.all(Review) if db[Order][r.oid].uid > 0],
-            args[0],
-            [key],
-            lambda r: v.btn(
-                f"#{r.id} · {r.rating} / 5 · {STATUS[r.status]}", "areview", r.id
-            ),
-        )
-    if key == "areview":
-        r = db[Review][args[0]]
-        review(v, db, r)
-        return v.row(
-            b(
-                tr("Опубликовать"),
-                "areason",
-                ["review", r.id, "approved"],
-                [key, r.id],
-                icon="confirm",
-            ),
-            b(
-                tr("Отклонить"),
-                "areason",
-                ["review", r.id, "reject"],
-                [key, r.id],
-                icon="cancel",
-            ),
-        ).back("areviews", 0)
     if key == "apromos":
         v.btn(tr("Создать промокод"), "acode", 0, icon="plus")
         return listing(

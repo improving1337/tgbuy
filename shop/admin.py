@@ -15,7 +15,6 @@ from .models import (
     Payment,
     Product,
     Promo,
-    Review,
     RocketInvoice,
     Ticket,
     Unit,
@@ -209,8 +208,6 @@ def apply(db, admin, action, reason):
         resolve(db, db[User][p.uid], p, a[1])
     elif kind == "ticket":
         db[Ticket][a[0]].status = a[1]
-    elif kind == "review":
-        db[Review][a[0]].status = a[1]
     elif kind == "promo":
         pid, s = a
         data = promo_values(s)

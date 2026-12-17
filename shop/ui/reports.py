@@ -50,10 +50,7 @@ def report(db, index=0, dashboard=False):
                 b(tr("Финансы"), "afinance", 0, icon="wallet"),
                 b(tr("Заявки на вывод"), "apayments", 0, icon="withdraw"),
             )
-            .row(
-                b(tr("Промокоды"), "apromos", 0, icon="percent"),
-                b(tr("Отзывы"), "areviews", 0, icon="star"),
-            )
+            .btn(tr("Промокоды"), "apromos", 0, icon="percent")
             .row(
                 b(tr("Обращения"), "atickets", 0, icon="support"),
                 b(tr("Информация"), "ainfo", icon="info"),

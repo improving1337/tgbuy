@@ -18,10 +18,15 @@ async def remember(uid, chat_id, message_id, *, content=False):
             owner.panels = {**owner.panels, key: -message_id if content else message_id}
 
 
-async def notice(bot, uid, text):
+async def notice(bot, uid, text, markup=None):
     for premium in (True, False):
         try:
-            sent = await bot.send_message(uid, render(text, premium), parse_mode="HTML")
+            sent = await bot.send_message(
+                uid,
+                render(text, premium),
+                parse_mode="HTML",
+                reply_markup=markup(premium) if markup else None,
+            )
         except TelegramBadRequest:
             if not premium:
                 raise
