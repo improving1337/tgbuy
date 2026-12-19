@@ -17,7 +17,7 @@ def reply_keyboard(icons, premium=True):
     ]
     buttons[0].style = "primary"
     return ReplyKeyboardMarkup(
-        keyboard=[buttons[:1], buttons[1:2], buttons[2:4], buttons[4:]],
+        keyboard=[buttons[:1], buttons[1:3], buttons[3:]],
         resize_keyboard=True,
         is_persistent=True,
     )

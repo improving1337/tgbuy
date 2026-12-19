@@ -24,7 +24,7 @@ ICONS = dict(
     stats=tr("Диаграмма"),
     search=tr("Поиск"),
 )
-MENU_ICONS = ["cart", "settings", "user", "group", "info", "support"]
+MENU_ICONS = ["cart", "user", "group", "info", "support"]
 
 # TgAndroidIcons. The character is also Telegram's accessible fallback.
 PREMIUM = {

@@ -2,12 +2,9 @@ from .ui.account import account
 from .ui.buy import buy
 from .ui.community import community
 from .ui.deposits import deposits
-from .ui.services import SERVICES, services
 
 
 def route(db, u, key, args, text, bot):
-    if key == "services" or key in SERVICES:
-        return services(db, u, key)
     if key.startswith("x") or key in ("deposit", "withdraw"):
         return deposits(db, u, key, args, text)
     if (

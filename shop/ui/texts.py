@@ -3,7 +3,6 @@ from .locale_ru import tr
 
 MENU = {
     tr("Купить товары"): "catalog",
-    tr("Сервисы"): "services",
     tr("Профиль"): "profile",
     tr("Реферальная программа"): "refs",
     tr("Информация"): "info",
