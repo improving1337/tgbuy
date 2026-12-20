@@ -1,6 +1,7 @@
+from . import ton
 from .config import settings
 
-METHODS = ("xrocket", "sbp", "card")
+METHODS = ("xrocket", "sbp", "card", "ton")
 
 
 def fee(c, method):
@@ -12,6 +13,8 @@ def configured(c, method):
 
 
 def connected(method):
+    if method == "ton":
+        return ton.enabled()
     if method == "xrocket":
         return bool(settings.xrocket_token)
     return bool(settings.banka_api_key and not settings.xrocket_testnet)
@@ -29,7 +32,9 @@ def balances(c, u):
     result = {}
     for m in available_methods(c):
         if m == "xrocket":
-            result[m] = u.ref - u.bank_ref
+            result[m] = u.ref - u.bank_ref - u.ton_ref
+        elif m == "ton":
+            result[m] = u.ton_ref
         elif enabled(c, "card"):
             result["card"] = u.bank_ref
     return result

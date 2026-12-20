@@ -8,7 +8,7 @@ from uuid import uuid4
 from aiogram.exceptions import TelegramAPIError
 from sqlalchemy import select
 
-from . import banka, channels, db
+from . import banka, channels, db, ton
 from .config import settings
 from .finance import converted, credit_ref, from_usdt, log, quote, release
 from .loyalty import percent, tier
@@ -43,6 +43,21 @@ def create(store, user, rubles, rate, fee, exact_cents=None):
     if current_fee != fee:
         raise ValueError
     return save_invoice(store, user, rubles, cents, "xrocket", rate, fee)
+
+
+def create_ton(store, user, rubles, rate):
+    c = store.cfg
+    if not channels.enabled(c, "ton") or not c["low"] <= rubles <= c["high"]:
+        raise ValueError
+    fee = percent(rubles * 100, channels.fee(c, "ton"))
+    amount = ton.convert(rubles * 100 + fee, rate)
+    if amount < ton.MIN_PAYMENT:
+        raise ValueError
+    nano = ton.unique_amount(store, amount)
+    bill = save_invoice(store, user, rubles, nano, "ton", rate, fee)
+    bill.link = f"ton://transfer/{settings.wallet_address}?amount={nano}"
+    bill.status = "active"
+    return bill
 
 
 def create_bank(store, user, rubles, method):
@@ -109,7 +124,12 @@ def credit(store, bill, legacy_rate=None):
         rate = tier(store, parent, True)[0][2]
         reward = percent(bill.rubles, rate)
         if reward:
-            credit_ref(parent, reward, reward if bill.method in banka.METHODS else 0)
+            credit_ref(
+                parent,
+                reward,
+                reward if bill.method in banka.METHODS else 0,
+                reward if bill.method == "ton" else 0,
+            )
             log(store, parent, "reward", reward, bill.id)
             if not parent.blocked:
                 from .ui.deposits import reward_message
@@ -128,24 +148,34 @@ async def send_reward(bot, event):
             logging.warning("Referral notification could not be delivered")
 
 
+def settled(bill):
+    return bill.status in FINAL and not (
+        bill.method == "ton"
+        and bill.status == "expired"
+        and bill.date > now() - timedelta(days=2)
+    )
+
+
 async def synchronize(identifier, uid, action, bot=None, manual=False):
     credited = None
     async with db.sessions() as session:
         bill = await session.get(RocketInvoice, identifier)
         if not bill or bill.uid != uid or bill.testnet != settings.xrocket_testnet:
             raise GatewayError
-        if bill.status in FINAL:
+        if settled(bill):
             return True
         if action == "create" and bill.status != "creating":
             raise GatewayError
     try:
-        gateway = api if bill.method == "xrocket" else banka
+        gateway = (
+            ton if bill.method == "ton" else api if bill.method == "xrocket" else banka
+        )
         result = await gateway.sync(bill, action)
     except GatewayError:
         result = None
     async with db.transaction() as store:
         row = store[RocketInvoice][identifier]
-        if row.status in FINAL:
+        if settled(row):
             return True
         row.checked_at = now()
         if result is None:
@@ -160,6 +190,16 @@ async def synchronize(identifier, uid, action, bot=None, manual=False):
             row.bank_error = result.error
             if result.total is not None:
                 row.cents = result.total
+        if (
+            row.method == "ton"
+            and result.provider_id
+            and any(
+                x.provider_id == result.provider_id
+                for x in store.all(RocketInvoice)
+                if x.id != row.id
+            )
+        ):
+            return False
         row.provider_id = result.provider_id
         row.status = result.status
         row.link = result.link
@@ -195,6 +235,8 @@ async def synchronize(identifier, uid, action, bot=None, manual=False):
 async def sync_payout(pid, submit=False):
     async with db.sessions() as session:
         p = await session.get(Payment, pid)
+        if p.method == "ton":
+            return False
         if p.status != "sending":
             return True
     try:
@@ -240,7 +282,9 @@ async def remind(bot, identifier):
         ):
             return
         bill.remind_at = None
-        if not bill.provider_id or store[User][bill.uid].blocked:
+        if (not bill.provider_id and bill.method != "ton") or store[User][
+            bill.uid
+        ].blocked:
             return
         uid = bill.uid
         text = reminder(bill)
@@ -263,6 +307,14 @@ async def poll_deposits(bot):
                         (
                             RocketInvoice.status.in_(PENDING)
                             | (
+                                (RocketInvoice.method == "ton")
+                                & (RocketInvoice.status == "expired")
+                                & (
+                                    RocketInvoice.checked_at
+                                    < now() - timedelta(minutes=5)
+                                )
+                            )
+                            | (
                                 (RocketInvoice.remind_at <= now())
                                 & RocketInvoice.status.in_(["expired", "cancelled"])
                             )
@@ -270,6 +322,7 @@ async def poll_deposits(bot):
                         RocketInvoice.method.in_(
                             (["xrocket"] if settings.xrocket_token else [])
                             + (list(banka.METHODS) if banka.enabled() else [])
+                            + (["ton"] if not settings.xrocket_testnet else [])
                         ),
                         RocketInvoice.date < now() - timedelta(seconds=15),
                         (RocketInvoice.date > now() - timedelta(days=2))

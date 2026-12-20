@@ -2,7 +2,7 @@ from dataclasses import asdict
 from secrets import token_hex
 
 from .access import restriction
-from .models import Audit, Order, Ticket, User, now
+from .models import Audit, Order, Payment, Ticket, User, now
 from .ui.base import home
 from .ui.management import manage
 from .ui.start_links import greeting, manage_links
@@ -13,7 +13,9 @@ from .user import route
 def target(screen, message, callback):
     if callback:
         # Notification buttons survive later navigation. Admin access is
-        # checked below before resolving the ticket.
+        # checked below before resolving the requested record.
+        if callback.startswith("tonpay:") and callback[7:].isdecimal():
+            return ["apayment", int(callback[7:])], None
         if callback.startswith("ticket:"):
             value = callback[7:]
             if not value.isdecimal():
@@ -81,6 +83,8 @@ def interact(
     elif not callback and not message:
         return None, TEXT_ONLY
     key, *args = path
+    if key == "apayment" and args[0] not in db[Payment]:
+        return None, STALE
     if key == "athread" and args[0] not in db[Ticket]:
         return None, STALE
     if key in ("reviews", "write", "rate", "review", "areviews", "areview") or (

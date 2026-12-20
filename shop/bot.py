@@ -12,19 +12,21 @@ from aiogram.exceptions import (
 )
 from aiogram.types import CallbackQuery, ErrorEvent, InputMediaDocument, Message, Update
 
+from . import ton
 from .config import settings
 from .controller import interact
 from .db import transaction
 from .deposits import send_reward, sync_payout, synchronize
-from .keyboards import MENU_LABELS, ticket_keyboard
+from .keyboards import MENU_LABELS, payout_keyboard, ticket_keyboard
 from .middleware import SerializeChat
-from .models import Order, Ticket, Unit, User
+from .models import Order, Payment, Ticket, Unit, User
 from .panels import notice, remember, show_panel
+from .ui.base import View, rub
 from .ui.community import support_notice
 from .ui.deposits import detail, payout_detail, preview
 from .ui.locale_ru import tr
 from .ui.start_links import formatted
-from .ui.texts import ERROR
+from .ui.texts import ERROR, WITHDRAW
 from .uploads import archive
 from .xrocket import GatewayError, api
 
@@ -174,6 +176,35 @@ async def handle(
         return
     while screen.get("request"):
         kind, identifier, action = screen["request"]
+        if kind in ("ton_notice", "ton_result"):
+            await show_panel(msg, user.id, screen, icons, active)
+            p = db[Payment][identifier]
+            if kind == "ton_notice":
+                body = View().block(
+                    tr("Заявка на вывод #{0}", p.id),
+                    Способ="TON (GRAM)",
+                    Сумма=rub(p.amount),
+                    Никнейм=p.recipient or "—",
+                    Telegram_ID=p.uid,
+                )
+                for admin in settings.admin_ids:
+                    with suppress(TelegramAPIError):
+                        await notice(
+                            msg.bot,
+                            admin,
+                            body.text,
+                            lambda premium: payout_keyboard(p.id, icons, premium),
+                        )
+            else:
+                body = View().block(
+                    tr("Заявка на вывод #{0}", p.id),
+                    Способ="TON (GRAM)",
+                    Сумма=rub(p.amount),
+                    Статус=WITHDRAW[p.status],
+                )
+                with suppress(TelegramAPIError):
+                    await notice(msg.bot, p.uid, body.text)
+            return
         if kind == "support":
             await asyncio.gather(
                 show_panel(msg, user.id, screen, icons, active),
@@ -190,7 +221,11 @@ async def handle(
             return
         if kind == "rate":
             try:
-                rate = await api.rub_rate()
+                rate = (
+                    await ton.rub_rate()
+                    if identifier == "ton"
+                    else await api.rub_rate()
+                )
             except GatewayError:
                 rate = None
         elif kind == "payout":

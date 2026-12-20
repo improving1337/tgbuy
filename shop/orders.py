@@ -67,7 +67,9 @@ def complete(db, u, o):
     bonus = min(u.bonus, o.amount - o.cash)
     u.bonus -= bonus
     o.ref = o.amount - o.cash - bonus
-    o.bank_ref = max(0, o.ref - (u.ref - u.bank_ref))
+    o.ton_ref = max(0, o.ref - (u.ref - u.ton_ref))
+    o.bank_ref = max(0, o.ref - o.ton_ref - (u.ref - u.bank_ref - u.ton_ref))
+    u.ton_ref -= o.ton_ref
     u.bank_ref -= o.bank_ref
     u.ref -= o.ref
     if o.promo:
@@ -89,7 +91,7 @@ def refund(db, o):
     u = db[User][o.uid]
     u.cash += o.cash
     u.bonus += o.amount - o.cash - o.ref
-    credit_ref(u, o.ref, o.bank_ref)
+    credit_ref(u, o.ref, o.bank_ref, o.ton_ref)
     log(db, u, "refund", o.amount, o.id)
     if o.reward:
         parent = db[User][u.parent]

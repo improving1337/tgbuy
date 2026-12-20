@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from .. import ton
 from ..admin import apply, promo_values, setting
 from ..catalog import units
 from ..config import settings
@@ -21,7 +22,15 @@ from .account import operations, opfilter, referral_stats
 from .base import View, b, date, e, number, on, pct, rub
 from .buy import history, receipt
 from .community import respond, thread
-from .deposits import METHOD, STATES, bank_total, payout_detail, rate_text, usdt
+from .deposits import (
+    METHOD,
+    STATES,
+    bank_total,
+    payout_detail,
+    rate_text,
+    ton_rate,
+    usdt,
+)
 from .locale_ru import tr
 from .payments import systems
 from .projects import projects
@@ -39,6 +48,7 @@ PROPS = dict(
 SKIP = dict(description=tr("Без описания"), after_purchase=tr("Без сообщения"))
 ROOT = ["admin"]
 ACTIONS = dict(
+    manual=tr("Ручная выплата TON (GRAM)"),
     project=tr("Проект"),
     system=tr("Платёжная система"),
     start_link=tr("Стартовое сообщение"),
@@ -70,6 +80,13 @@ def listing(v, title, items, i, route, render):
 def describe(action):
     kind, *a = action
     title = ACTIONS[kind]
+    if kind == "manual":
+        what = {
+            "paid": tr("Подтверждаю, что уже отправил средства получателю."),
+            "processing": tr("Закрепить заявку за мной для ручного перевода."),
+            "reject": tr("Перевод не отправлен. Вернуть сумму пользователю."),
+        }
+        return f"{title} #{a[0]} · {what[a[1]]}"
     if kind == "project":
         return (
             tr("Удалить проект «{0}»?", a[1])
@@ -358,6 +375,11 @@ def manage(db, u, key, args, text):
     if key == "aapply":
         action, back, why = args
         apply(db, u, action, why)
+        if action[0] == "manual":
+            v = payout_detail(db, u, action[1], True)
+            if action[2] in ("paid", "reject"):
+                v.request = ["ton_result", action[1], action[2]]
+            return v
         if action[0] == "pay":
             v.request = ["payout", action[1], "submit"]
             return v.block(tr("Проверка выплаты")).back("apayments", 0)
@@ -621,9 +643,17 @@ def manage(db, u, key, args, text):
                 tr("Счёт на пополнение #{0}", x.id),
                 Способ=METHOD[x.method],
                 Рубли=rub(x.rubles) if x.rubles else "—",
-                Курс=rate_text(x.rate) if x.rate else "—",
+                Курс=ton_rate(x.rate)
+                if x.method == "ton"
+                else rate_text(x.rate)
+                if x.rate
+                else "—",
                 Покупатель=x.uid,
-                Сумма=usdt(x.cents) if x.method == "xrocket" else bank_total(x.cents),
+                Сумма=ton.grams(x.cents)
+                if x.method == "ton"
+                else usdt(x.cents)
+                if x.method == "xrocket"
+                else bank_total(x.cents),
                 Дата=date(x.date),
                 Статус=STATES[x.status],
                 ID_платежа=x.provider_id or "—",
@@ -633,7 +663,12 @@ def manage(db, u, key, args, text):
             .back("axinvoices", 0)
         )
     if key == "afinance":
-        if settings.xrocket_token or settings.banka_api_key or db[RocketInvoice]:
+        if (
+            settings.xrocket_token
+            or settings.banka_api_key
+            or ton.enabled()
+            or db[RocketInvoice]
+        ):
             v.btn(tr("Счета на пополнение"), "axinvoices", 0, icon="wallet")
         return listing(
             v,

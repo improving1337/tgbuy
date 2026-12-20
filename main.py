@@ -41,7 +41,9 @@ async def main():
         bot_name = (await bot.me()).username
         poller = (
             asyncio.create_task(poll_deposits(bot))
-            if settings.xrocket_token or settings.banka_api_key
+            if settings.xrocket_token
+            or settings.banka_api_key
+            or settings.wallet_address
             else None
         )
         try:

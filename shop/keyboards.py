@@ -29,7 +29,13 @@ def inline_keyboard(screen, icons, premium=True):
         buttons = []
         for j, (label, route, key) in enumerate(row):
             target = (
-                {"url": route[1]}
+                {
+                    "url": route[1].replace(
+                        "ton://transfer/", "https://app.tonkeeper.com/transfer/", 1
+                    )
+                    if not premium and route[1].startswith("ton://transfer/")
+                    else route[1]
+                }
                 if route[0] == "url"
                 else {"callback_data": f"{screen['token']}:{i}:{j}"}
             )
@@ -49,6 +55,17 @@ MENU_LABELS["🎁 " + next(iter(MENU))] = next(iter(MENU))
 for label, key in zip(MENU, MENU_ICONS):
     fallback = button(label, key, [MENU[label]], {}, False)
     MENU_LABELS[fallback["text"]] = label
+
+
+def payout_keyboard(pid, icons, premium):
+    options = button(
+        tr("Открыть заявку"), "withdraw", ["apayment", pid], icons, premium
+    )
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(**options, callback_data=f"tonpay:{pid}")]
+        ]
+    )
 
 
 def ticket_keyboard(tid, icons, premium):

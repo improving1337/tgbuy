@@ -11,13 +11,15 @@ def log(db, u, kind, amount, source=0):
     db.add(Entry, uid=u.id, kind=kind, amount=amount, source=source)
 
 
-def credit_ref(u, amount, bank=0):
+def credit_ref(u, amount, bank=0, ton=0):
     before = u.ref
     net = u.ref + amount - u.debt
     u.ref = max(net, 0)
     u.debt = max(-net, 0)
     # bank_ref is a subset of ref. Legacy reversals consume xRocket first.
-    u.bank_ref = min(u.ref, u.bank_ref + min(bank, max(0, u.ref - before)))
+    added = max(0, u.ref - before)
+    u.ton_ref = min(u.ref, u.ton_ref + min(ton, added))
+    u.bank_ref = min(u.ref - u.ton_ref, u.bank_ref + min(bank, max(0, added - ton)))
 
 
 def reserve(db, u):
@@ -61,6 +63,8 @@ def withdraw(db, u, n, rate, method="xrocket", sealed=None, last=None):
     if method == "card":
         cards.unseal(sealed, u.id, n, last)
         u.bank_ref -= n
+    elif method == "ton":
+        u.ton_ref -= n
     else:
         _, cents = quote(db.cfg, n, rate, True)
     p = db.add(
@@ -69,6 +73,7 @@ def withdraw(db, u, n, rate, method="xrocket", sealed=None, last=None):
         amount=n,
         kind="withdraw",
         method=method,
+        recipient=u.name if method == "ton" else None,
         sealed_card=sealed,
         last_four=last,
         reference=uuid4().hex,
@@ -83,7 +88,12 @@ def withdraw(db, u, n, rate, method="xrocket", sealed=None, last=None):
 
 def release(db, p, status):
     p.sealed_card = None
-    credit_ref(db[User][p.uid], p.amount, p.amount if p.method == "card" else 0)
+    credit_ref(
+        db[User][p.uid],
+        p.amount,
+        p.amount if p.method == "card" else 0,
+        p.amount if p.method == "ton" else 0,
+    )
     log(db, db[User][p.uid], "release", p.amount, p.id)
     p.status = status
 
@@ -108,7 +118,8 @@ def resolve(db, u, p, state):
 def approve(db, p, admin):
     user = db[User][p.uid]
     if (
-        not channels.enabled(db.cfg, p.method)
+        p.method == "ton"
+        or not channels.enabled(db.cfg, p.method)
         or user.id <= 0
         or user.blocked
         or user.debt

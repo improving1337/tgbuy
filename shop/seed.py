@@ -36,6 +36,12 @@ def initialize(db):
             else c["privacy"],
             "returns": c["returns"].replace(" и отменить начисление пригласившему", ""),
         }
+    if "ton" not in db.cfg["payment_order"]:
+        config.values = {
+            **db.cfg,
+            "payment_order": [*db.cfg["payment_order"], "ton"],
+            "bank_fees": {**db.cfg["bank_fees"], "ton": 0},
+        }
     if "start_links" not in db.cfg:
         config.values = {**db.cfg, "start_links": DEFAULTS["start_links"]}
     links = db.cfg["start_links"]
@@ -94,7 +100,7 @@ def initialize(db):
             "Для тестовой и основной сети используйте разные базы данных. Проверьте DATABASE_URL и XROCKET_TESTNET."
         )
     if (
-        settings.xrocket_token or settings.banka_api_key
+        settings.xrocket_token or settings.banka_api_key or settings.wallet_address
     ) and "wallet_testnet" not in db.cfg:
         config.values = {**db.cfg, "wallet_testnet": settings.xrocket_testnet}
 

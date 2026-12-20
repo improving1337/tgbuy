@@ -3,7 +3,9 @@ from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from time import time
 
+from . import channels
 from .catalog import units
+from .config import settings
 from .deposits import credit
 from .finance import approve, converted, log, resolve
 from .icons import ICONS
@@ -170,6 +172,34 @@ def apply(db, admin, action, reason):
             log(db, u, "adjust", val)
     elif kind == "refund":
         refund(db, db[Order][a[0]])
+    elif kind == "manual":
+        p = db[Payment][a[0]]
+        state = a[1]
+        owner = db[User][p.uid]
+        if (
+            p.method != "ton"
+            or p.kind != "withdraw"
+            or admin.id not in settings.admin_ids
+            or p.testnet != settings.xrocket_testnet
+            or p.status not in ("waiting", "processing")
+            or p.operator not in (None, admin.id)
+        ):
+            raise ValueError
+        if (
+            state == "processing"
+            and p.status == "waiting"
+            and not owner.blocked
+            and not owner.debt
+            and channels.enabled(db.cfg, "ton")
+        ):
+            p.operator = admin.id
+            p.status = "processing"
+        elif state == "paid" and p.status == "processing" and p.operator == admin.id:
+            p.status = "paid"
+        elif state == "reject":
+            resolve(db, owner, p, "reject")
+        else:
+            raise ValueError
     elif kind == "pay":
         p = db[Payment][a[0]]
         if a[1:] != [p.uid, p.amount, p.cents]:
@@ -182,6 +212,8 @@ def apply(db, admin, action, reason):
         credit(db, bill, a[2])
     elif kind == "payment":
         p = db[Payment][a[0]]
+        if p.method == "ton":
+            raise ValueError
         resolve(db, db[User][p.uid], p, a[1])
     elif kind == "ticket":
         db[Ticket][a[0]].status = a[1]

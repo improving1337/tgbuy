@@ -4,8 +4,13 @@ from ..models import Audit, Config
 from .base import View, b
 from .locale_ru import tr
 
-METHOD = {"sbp": tr("СБП"), "card": tr("Карта"), "xrocket": "xRocket"}
-PAYOUT = {"card": tr("Карта РФ"), "xrocket": "xRocket"}
+METHOD = {
+    "sbp": tr("СБП"),
+    "card": tr("Карта"),
+    "xrocket": "xRocket",
+    "ton": "TON (GRAM)",
+}
+PAYOUT = {"card": tr("Карта РФ"), "xrocket": "xRocket", "ton": "TON (GRAM)"}
 
 
 def systems(db, user, key, args, text):
@@ -81,6 +86,11 @@ def systems(db, user, key, args, text):
         for m in order
         if channels.configured(c, m) and not channels.connected(m)
     ]
+    if "TON (GRAM)" in missing:
+        v.note(
+            tr("Для TON (GRAM) укажите публичный адрес основной сети в WALLET_ADDRESS.")
+        )
+        missing.remove("TON (GRAM)")
     if missing:
         v.note(
             tr(

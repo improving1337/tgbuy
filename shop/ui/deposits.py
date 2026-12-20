@@ -2,11 +2,11 @@ import re
 from decimal import Decimal
 from time import time
 
-from .. import banka, cards, channels
+from .. import banka, cards, channels, ton
 from ..config import settings
-from ..deposits import create, create_bank, invoices
+from ..deposits import create, create_bank, create_ton, invoices
 from ..finance import converted, from_usdt, quote, reserve, resolve, withdraw
-from ..models import Payment, RocketInvoice
+from ..models import Payment, RocketInvoice, User, now
 from ..xrocket import PENDING, amount
 from .base import View, b, date, e, number, pct, rub
 from .locale_ru import tr
@@ -41,6 +41,11 @@ def bank_total(cents):
 
 
 def reminder(bill):
+    if bill.method == "ton":
+        return tr(
+            "Срок счёта TON (GRAM) истёк.\n\nСумма: <b>{0}</b>\nЕсли вы отправили перевод, проверьте историю счетов или напишите в поддержку. Не платите повторно.",
+            rub(bill.rubles),
+        )
     if bill.status == "active":
         return tr(
             "⏳ <b>Оплата не подтверждена</b>\n\n💰 Сумма: {0}\n💳 Способ: {1}\n\nЕсли вы уже оплатили счёт, не платите повторно. Проверьте статус в истории счетов или напишите в поддержку.",
@@ -150,10 +155,54 @@ def available(db):
     return settings.xrocket_token and db.cfg["rocket"]
 
 
+def ton_rate(rate):
+    return tr("1 GRAM ≈ {0} ₽", f"{Decimal(rate):.2f}".replace(".", ","))
+
+
+def ton_detail(item, failed):
+    expired = now() >= item.date + ton.LIFETIME
+    v = View().block(
+        tr("Счёт TON (GRAM) #{0}", item.id),
+        Курс=ton_rate(item.rate),
+        **(
+            {"Зачислено": rub(item.rubles)}
+            if item.credited_at
+            else {"На баланс": rub(item.rubles)}
+        ),
+        Статус=STATES[item.status],
+    )
+    v.note(
+        tr("Сумма перевода: <code>{0}</code> GRAM", ton.grams(item.cents).split()[0])
+    )
+    if not item.credited_at:
+        if not expired:
+            v.note(
+                tr(
+                    "Курс зафиксирован до {0} UTC. Переведите точную сумму без изменений.",
+                    (item.date + ton.LIFETIME).strftime("%H:%M:%S"),
+                )
+            )
+            v.btn(tr("Оплатить"), "url", item.link, icon="wallet")
+        else:
+            v.note(
+                tr(
+                    "Время оплаты истекло. Если уже оплатили, проверьте статус или обратитесь в поддержку."
+                )
+            )
+        if failed:
+            v.note(tr("Не удалось проверить статус. Повторите проверку позже."))
+        v.btn(tr("Проверить оплату"), "xcheck", item.id, icon="refresh")
+    return v.btn(tr("История счетов"), "xhistory", 0, icon="history").btn(
+        tr("В меню"), "home", icon="back"
+    )
+
+
 def detail(db, u, identifier, failed=False):
     item = db[RocketInvoice][identifier]
     if item.uid != u.id or item.testnet != settings.xrocket_testnet:
         raise ValueError
+    if item.method == "ton":
+        return ton_detail(item, failed)
     if item.method in banka.METHODS:
         return bank_detail(u, item, failed)
     fee = (
@@ -240,6 +289,42 @@ def payout_detail(db, u, pid, admin=False, failed=False):
         Дата=date(p.date),
         Статус=WITHDRAW[p.status],
     )
+    if p.method == "ton":
+        if admin:
+            v.block(
+                tr("Ручная выплата"),
+                Никнейм=p.recipient or "—",
+                **({"Администратор": p.operator} if p.operator else {}),
+            )
+            v.note(tr("Сверьте Telegram ID получателя. Бот не отправляет средства."))
+            if p.status == "waiting":
+                if channels.enabled(db.cfg, "ton") and not db[User][p.uid].blocked:
+                    v.btn(
+                        tr("Взять в работу"),
+                        "areason",
+                        ["manual", p.id, "processing"],
+                        ["apayment", p.id],
+                        icon="confirm",
+                    )
+            if p.status == "processing" and p.operator == u.id:
+                v.btn(
+                    tr("Я отправил"),
+                    "areason",
+                    ["manual", p.id, "paid"],
+                    ["apayment", p.id],
+                    icon="confirm",
+                )
+            if p.status == "waiting" or p.status == "processing" and p.operator == u.id:
+                v.btn(
+                    tr("Отклонить"),
+                    "areason",
+                    ["manual", p.id, "reject"],
+                    ["apayment", p.id],
+                    icon="cancel",
+                )
+        elif p.status == "waiting":
+            v.btn(tr("Отменить заявку"), "xrevoke", pid, icon="cancel")
+        return v.back("apayments" if admin else "xrequests", 0)
     if not p.reference:
         v.note(tr("Архивная заявка."))
     else:
@@ -287,6 +372,25 @@ def preview(db, u, purpose, n, rate):
     back = ["withdraw" if purpose == "out" else "xamount"]
     if purpose == "legacy":
         back = ["axinvoice", n]
+    if purpose == "ton":
+        if not rate:
+            return (
+                View()
+                .block(tr("Курс TON (GRAM) недоступен"))
+                .note(tr("Повторите попытку позже. Баланс не изменён."))
+                .back("deposit")
+            )
+        try:
+            bill = create_ton(db, u, n, rate)
+        except ValueError:
+            return (
+                View()
+                .block(tr("Не удалось создать счёт TON (GRAM)"))
+                .note(tr("Минимум — 0,1 GRAM. Проверьте сумму и открытые счета."))
+                .btn(tr("История счетов"), "xhistory", 0)
+                .back("deposit")
+            )
+        return ton_detail(bill, False)
     if not rate:
         return (
             View()
@@ -350,7 +454,13 @@ def confirm_withdraw(u, n, method, action, detail):
         Способ_вывода=PAYOUT[method],
         Остаток_баланса=rub(u.ref - n),
     )
-    if method == "xrocket":
+    if method == "ton":
+        v.note(
+            tr(
+                "Выплату отправит администратор вручную. Для связи он увидит ваш никнейм и Telegram ID."
+            )
+        )
+    elif method == "xrocket":
         v.note(
             tr(
                 "Средства поступят на ваш счёт в @xRocket. Подтвердите вывод {0}.",
@@ -395,6 +505,7 @@ def withdrawal(db, u, key, args, text):
         labels = {
             "xrocket": tr("Доступно для вывода xRocket"),
             "card": tr("Доступно для вывода карта РФ"),
+            "ton": tr("Доступно для вывода TON (GRAM)"),
         }
         v.block(
             tr("Выберите способ выплаты"),
@@ -407,6 +518,13 @@ def withdrawal(db, u, key, args, text):
     method = args[1] if len(args) > 1 else next(iter(amounts))
     if n > amounts.get(method, 0):
         raise ValueError
+    if method == "ton":
+        if key == "xtonconfirm":
+            p = withdraw(db, u, n, None, "ton")
+            v = payout_detail(db, u, p.id)
+            v.request = ["ton_notice", p.id, None]
+            return v
+        return confirm_withdraw(u, n, "ton", ["xtonconfirm", n, "ton"], None)
     if method == "xrocket":
         v.request = ["rate", "out", n]
         return v
@@ -440,7 +558,7 @@ def withdrawal(db, u, key, args, text):
 def deposits(db, u, key, args, text):
     v = View()
     c = db.cfg
-    if key in ("withdraw", "xchoose", "xcard", "xcardconfirm"):
+    if key in ("withdraw", "xchoose", "xcard", "xcardconfirm", "xtonconfirm"):
         return withdrawal(db, u, key, args, text)
     if key == "deposit":
         v.block(tr("Пополнение баланса")).note(
@@ -462,11 +580,14 @@ def deposits(db, u, key, args, text):
         return v.btn(tr("Отмена"), "profile", icon="cancel")
     if key == "xbank":
         method, *choice = args
-        if method not in banka.METHODS or not channels.enabled(c, method):
+        if method not in (*banka.METHODS, "ton") or not channels.enabled(c, method):
             return v.block(tr("Способы пополнения временно недоступны.")).back(
                 "deposit"
             )
-        low, high = c["low"], channels.limit(c, method)
+        low, high = (
+            c["low"],
+            c["high"] if method == "ton" else channels.limit(c, method),
+        )
         if not choice and text is None:
             v.block(
                 tr("Пополнение через {0}", METHOD[method]),
@@ -474,6 +595,8 @@ def deposits(db, u, key, args, text):
                 Минимум=rub(low),
                 Максимум=rub(high),
             )
+            if method == "ton":
+                v.note(tr("Минимум — 0,1 GRAM. Курс фиксируется на 30 минут."))
             for group in ((100, 250, 500), (1000, 2500, 5000)):
                 buttons = [
                     b(rub(n), key, method, n, icon="wallet")
@@ -491,6 +614,9 @@ def deposits(db, u, key, args, text):
                 ["profile"],
             )
         n = number(choice[0] if choice else text, low, high)
+        if method == "ton":
+            v.request = ["rate", "ton", n]
+            return v
         try:
             bill = create_bank(db, u, n, method)
         except ValueError:
