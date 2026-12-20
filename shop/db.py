@@ -78,6 +78,7 @@ class Store:
     """Small demo dataset, one consistent snapshot per interaction."""
 
     def __init__(self):
+        self.reward_notice = None
         self.rows = {t: {} for t in tables}
 
     def __getitem__(self, t):

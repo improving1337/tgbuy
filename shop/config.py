@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     bot_token: SecretStr | None = None
     xrocket_token: SecretStr | None = None
     banka_api_key: SecretStr | None = None
+    payout_card_key: SecretStr | None = None
     xrocket_testnet: bool = False
     admin_ids: set[int] = set()
     emoji_ids: dict[str, str] = {}

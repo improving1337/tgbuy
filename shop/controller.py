@@ -61,6 +61,7 @@ def interact(
     if update and u.update == update:
         return None, STALE
     u.name = name
+    u.display_name = display_name or name
     u.seen = now()
     day = u.seen.date().isoformat()
     if day not in u.visits:
@@ -87,7 +88,9 @@ def interact(
     ):
         return None, STALE
     # Do not apply an old admin preview after another administrator changed data.
-    if key == "aapply" and u.screen.get("revision") != max(db[Audit], default=0):
+    if key in ("aapply", "asystoggle", "asysfee", "asysmove") and u.screen.get(
+        "revision"
+    ) != max(db[Audit], default=0):
         return None, STALE
     try:
         if key in ("start", "home"):

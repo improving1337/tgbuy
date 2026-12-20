@@ -8,10 +8,11 @@ from uuid import uuid4
 from aiogram.exceptions import TelegramAPIError
 from sqlalchemy import select
 
-from . import banka, db
+from . import banka, channels, db
 from .config import settings
-from .finance import converted, from_usdt, log, quote, release
-from .models import Payment, RocketInvoice, User, now
+from .finance import converted, credit_ref, from_usdt, log, quote, release
+from .loyalty import percent, tier
+from .models import Config, Payment, RocketInvoice, User, now
 from .panels import notice
 from .xrocket import FINAL, PENDING, GatewayError, api
 
@@ -46,19 +47,20 @@ def create(store, user, rubles, rate, fee, exact_cents=None):
 
 def create_bank(store, user, rubles, method):
     if (
-        not banka.enabled()
+        not channels.enabled(store.cfg, method)
         or method not in banka.METHODS
-        or not store.cfg["low"] <= rubles <= min(store.cfg["high"], banka.MAX_CREDIT)
+        or not store.cfg["low"] <= rubles <= channels.limit(store.cfg, method)
     ):
         raise ValueError
+    fee = percent(rubles * 100, channels.fee(store.cfg, method))
     return save_invoice(
         store,
         user,
         rubles,
-        rubles * (100 + banka.FEE),
+        rubles * 100 + fee,
         method,
         None,
-        rubles * banka.FEE,
+        fee,
     )
 
 
@@ -102,9 +104,31 @@ def credit(store, bill, legacy_rate=None):
     buyer.cash += bill.rubles
     log(store, buyer, "deposit", bill.rubles, bill.id)
     bill.credited_at = now()
+    parent = store[User].get(buyer.parent)
+    if parent and parent.id > 0 and parent.id != buyer.id and buyer.id > 0:
+        rate = tier(store, parent, True)[0][2]
+        reward = percent(bill.rubles, rate)
+        if reward:
+            credit_ref(parent, reward, reward if bill.method in banka.METHODS else 0)
+            log(store, parent, "reward", reward, bill.id)
+            if not parent.blocked:
+                from .ui.deposits import reward_message
+
+                store.reward_notice = (
+                    parent.id,
+                    reward_message(buyer, bill, rate, reward),
+                )
 
 
-async def synchronize(identifier, uid, action, bot=None):
+async def send_reward(bot, event):
+    if bot and event:
+        try:
+            await notice(bot, *event, plain=True)
+        except TelegramAPIError:
+            logging.warning("Referral notification could not be delivered")
+
+
+async def synchronize(identifier, uid, action, bot=None, manual=False):
     credited = None
     async with db.sessions() as session:
         bill = await session.get(RocketInvoice, identifier)
@@ -145,7 +169,8 @@ async def synchronize(identifier, uid, action, bot=None):
             if row.rate or row.method in banka.METHODS:
                 credit(store, row)
                 credited = row.rubles
-    if credited and bot:
+    await send_reward(bot, store.reward_notice)
+    if credited and bot and not manual:
         from .ui.base import rub
         from .ui.locale_ru import tr
 
@@ -173,7 +198,15 @@ async def sync_payout(pid, submit=False):
         if p.status != "sending":
             return True
     try:
-        result = await api.payout(p, submit)
+        if p.method == "card":
+            async with db.sessions() as session:
+                config = await session.get(Config, 1)
+                active = channels.enabled(config.values, "card")
+            if submit and not active:
+                raise GatewayError
+            result = await banka.payout(p, submit, allow_retry=active)
+        else:
+            result = await api.payout(p, submit)
     except GatewayError:
         result = None
     async with db.transaction() as store:
@@ -187,6 +220,7 @@ async def sync_payout(pid, submit=False):
         if row.provider_id and row.provider_id != remote:
             return False
         row.provider_id = remote
+        row.sealed_card = None
         if status == "finished":
             row.status = "paid"
         elif status == "failed":
@@ -257,6 +291,10 @@ async def poll_deposits(bot):
                         select(Payment.id)
                         .where(
                             Payment.status == "sending",
+                            Payment.method.in_(
+                                (["card"] if banka.enabled() else [])
+                                + (["xrocket"] if settings.xrocket_token else [])
+                            ),
                             Payment.testnet == settings.xrocket_testnet,
                             Payment.checked_at < cutoff,
                         )
@@ -264,7 +302,7 @@ async def poll_deposits(bot):
                         .limit(10)
                     )
                 )
-            for pid in payouts if settings.xrocket_token else []:
+            for pid in payouts:
                 await sync_payout(pid)
                 await asyncio.sleep(1)
             for identifier, uid, due in batch:

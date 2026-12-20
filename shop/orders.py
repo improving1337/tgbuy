@@ -67,6 +67,8 @@ def complete(db, u, o):
     bonus = min(u.bonus, o.amount - o.cash)
     u.bonus -= bonus
     o.ref = o.amount - o.cash - bonus
+    o.bank_ref = max(0, o.ref - (u.ref - u.bank_ref))
+    u.bank_ref -= o.bank_ref
     u.ref -= o.ref
     if o.promo:
         db[Activation][o.promo].used = True
@@ -79,12 +81,6 @@ def complete(db, u, o):
     o.status = "done"
     o.finished = now()
     log(db, u, "buy", -o.amount, o.id)
-    if u.parent and u.parent != u.id and o.cash:
-        parent = db[User][u.parent]
-        o.reward = percent(o.cash, tier(db, parent, True)[0][2])
-        credit_ref(parent, o.reward)
-        if o.reward:
-            log(db, parent, "reward", o.reward, o.id)
 
 
 def refund(db, o):
@@ -93,7 +89,7 @@ def refund(db, o):
     u = db[User][o.uid]
     u.cash += o.cash
     u.bonus += o.amount - o.cash - o.ref
-    credit_ref(u, o.ref)
+    credit_ref(u, o.ref, o.bank_ref)
     log(db, u, "refund", o.amount, o.id)
     if o.reward:
         parent = db[User][u.parent]

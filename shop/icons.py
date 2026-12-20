@@ -141,6 +141,17 @@ def render(text, premium=True):
 
 
 def button(label, key, route, overrides, premium):
+    if key in ("enabled", "disabled"):
+        on = key == "enabled"
+        if not premium:
+            return dict(text=("🟢 " if on else "🔴 ") + label)
+        return dict(
+            text=label,
+            style="success" if on else "danger",
+            icon_custom_emoji_id=icon_id("wallet", overrides),
+        )
+    if key == "symbol":
+        return dict(text=label)
     if key == "product_row":
         return {"text": label}
     glyph = next((x for x in GLYPHS if label.startswith(x)), None)

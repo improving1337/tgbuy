@@ -15,7 +15,7 @@ from aiogram.types import CallbackQuery, ErrorEvent, InputMediaDocument, Message
 from .config import settings
 from .controller import interact
 from .db import transaction
-from .deposits import sync_payout, synchronize
+from .deposits import send_reward, sync_payout, synchronize
 from .keyboards import MENU_LABELS, ticket_keyboard
 from .middleware import SerializeChat
 from .models import Order, Ticket, Unit, User
@@ -125,6 +125,15 @@ async def handle(
             )
             return
     async with transaction() as db:
+        old = db[User].get(user.id)
+        card_input = (
+            not cb
+            and not menu
+            and msg.text
+            and not msg.text.startswith("/")
+            and old
+            and (old.screen.get("input") or [None])[0] == "xcard"
+        )
         screen, alert = interact(
             db,
             user.id,
@@ -137,6 +146,7 @@ async def handle(
             files=files,
             display_name=user.first_name,
         )
+        db[User][user.id].display_name = user.full_name
         icons = db.cfg["icons"]
         if screen and screen.get("request") and screen["request"][0] == "support":
             ticket = db[Ticket][screen["request"][1]]
@@ -149,6 +159,10 @@ async def handle(
                 and not (uid in db[User] and db[User][uid].blocked)
             ]
         active = db[User][user.id].panels.get(str(msg.chat.id), 0) if cb or menu else 0
+    if card_input:
+        with suppress(TelegramAPIError):
+            await msg.delete()
+    await send_reward(msg.bot, db.reward_notice)
     if cb:
         with suppress(TelegramBadRequest):
             await event.answer(alert, show_alert=bool(alert))
@@ -179,7 +193,9 @@ async def handle(
         elif kind == "payout":
             success = await sync_payout(identifier, action == "submit")
         else:
-            success = await synchronize(identifier, user.id, action)
+            success = await synchronize(
+                identifier, user.id, action, msg.bot, manual=True
+            )
         async with transaction() as db:
             buyer = db[User][user.id]
             if buyer.screen.get("token") != screen["token"] or buyer.blocked:

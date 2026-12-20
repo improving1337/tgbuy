@@ -39,8 +39,10 @@ class User(Record):
     parent: Mapped[int | None] = col(ForeignKey("users.id"), default=None)
     cash: Mapped[int] = col(default=0)
     legacy_demo: Mapped[dict | None] = col(default=None)
+    display_name: Mapped[str | None] = col(default=None)
     bonus: Mapped[int] = col(default=0)
     ref: Mapped[int] = col(default=0)
+    bank_ref: Mapped[int] = col(default=0)
     debt: Mapped[int] = col(default=0)
     blocked: Mapped[bool] = col(default=False)
     visits: Mapped[list] = col(default_factory=lambda: [now().date().isoformat()])
@@ -78,6 +80,7 @@ class Order(Record):
     promo: Mapped[int] = col(default=0)
     cash: Mapped[int] = col(default=0)
     ref: Mapped[int] = col(default=0)
+    bank_ref: Mapped[int] = col(default=0)
     reward: Mapped[int] = col(default=0)
     status: Mapped[str] = col(default="pending")
     finished: Mapped[datetime | None] = col(default=None)
@@ -106,6 +109,9 @@ class Payment(Record):
     uid: Mapped[int] = col(ForeignKey("users.id"))
     amount: Mapped[int]
     fee: Mapped[int] = col(default=0)
+    method: Mapped[str] = col(default="xrocket")
+    sealed_card: Mapped[str | None] = col(default=None, repr=False)
+    last_four: Mapped[str | None] = col(default=None)
     kind: Mapped[str] = col(default="deposit")
     status: Mapped[str] = col(default="waiting")
 

@@ -12,6 +12,30 @@ def initialize(db):
     if not db[Config]:
         db.add(Config, values={**DEFAULTS, "icons": settings.emoji_ids})
     config = db[Config][1]
+    if "payment_order" not in db.cfg:
+        c = db.cfg
+        config.values = {
+            **c,
+            "payment_order": ["xrocket", "sbp", "card"],
+            "disabled_bank": [],
+            "bank_fees": {"sbp": 800, "card": 800},
+            "faq": c["faq"].replace(
+                "Процент вашего уровня применяется к части покупки приглашённого пользователя, оплаченной основными средствами.",
+                "Вознаграждение начисляется с суммы, зачисленной приглашённому пользователю при пополнении, без комиссии платёжной системы.",
+            ),
+            "privacy": DEFAULTS["privacy"]
+            if c["privacy"].startswith(
+                (
+                    "Для работы магазина сохраняются Telegram ID, никнейм,",
+                    "Для работы демо сохраняются Telegram ID, никнейм,",
+                )
+            )
+            and c["privacy"].endswith(
+                "Не отправляйте личные документы и реквизиты. По вопросам удаления данных обратитесь в поддержку."
+            )
+            else c["privacy"],
+            "returns": c["returns"].replace(" и отменить начисление пригласившему", ""),
+        }
     if "start_links" not in db.cfg:
         config.values = {**db.cfg, "start_links": DEFAULTS["start_links"]}
     links = db.cfg["start_links"]

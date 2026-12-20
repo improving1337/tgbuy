@@ -18,12 +18,12 @@ async def remember(uid, chat_id, message_id, *, content=False):
             owner.panels = {**owner.panels, key: -message_id if content else message_id}
 
 
-async def notice(bot, uid, text, markup=None):
+async def notice(bot, uid, text, markup=None, plain=False):
     for premium in (True, False):
         try:
             sent = await bot.send_message(
                 uid,
-                render(text, premium),
+                text if plain else render(text, premium),
                 parse_mode="HTML",
                 reply_markup=markup(premium) if markup else None,
             )

@@ -14,8 +14,7 @@ from .config import settings
 from .models import now
 from .xrocket import GatewayError, RemoteInvoice
 
-FEE = 8
-MAX_CREDIT = 1000000 * 100 // (100 + FEE)
+_REJECTED = object()
 METHODS = ("sbp", "card")
 BASE = "https://api.banka.bot/v1/payments"
 
@@ -155,5 +154,98 @@ async def sync(bill, action):
         KeyError,
         AttributeError,
         ArithmeticError,
+    ) as exc:
+        raise GatewayError from exc
+
+
+async def payout_request(p, submit):
+    from .cards import unseal
+
+    if not enabled():
+        raise GatewayError
+    url = "https://api.banka.bot/v1/payouts"
+    headers = {"Authorization": f"Bearer {settings.banka_api_key.get_secret_value()}"}
+    args = {}
+    if submit:
+        headers["Idempotency-Key"] = p.reference
+        args["json"] = dict(
+            method="card",
+            source="rub",
+            amount=f"{p.amount}.00",
+            external_id=p.reference,
+            card_number=unseal(p.sealed_card, p.uid, p.amount, p.last_four),
+        )
+    elif p.provider_id:
+        url += "/" + str(UUID(p.provider_id))
+    else:
+        args["params"] = {"external_id": p.reference}
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=30)
+    ) as session:
+        async with session.request(
+            "POST" if submit else "GET",
+            url,
+            headers=headers,
+            allow_redirects=False,
+            **args,
+        ) as response:
+            if submit and response.status in (400, 401, 403):
+                return _REJECTED
+            if response.status not in (200, 201):
+                raise GatewayError
+            return await response.json()
+
+
+async def payout(p, submit, allow_retry=True):
+    if (
+        not p.reference
+        or p.uid <= 0
+        or p.testnet
+        or p.method != "card"
+        or p.status != "sending"
+    ):
+        raise GatewayError
+    try:
+        data = await payout_request(p, submit)
+        if not submit and not p.provider_id:
+            items = data["items"]
+            if items == []:
+                if not allow_retry:
+                    raise GatewayError
+                # The same reference and idempotency key survive a lost POST.
+                data = await payout_request(p, True)
+                if data is _REJECTED:
+                    raise GatewayError
+            else:
+                (data,) = items
+        if data is _REJECTED and submit:
+            return None, "failed"
+        remote = str(UUID(data["payout_id"]))
+        if (
+            data["external_id"] != p.reference
+            or data["method"] != "card"
+            or data["currency"] != "RUB"
+            or data["debit_currency"] != "RUB"
+            or Decimal(data["amount"]) != p.amount
+            or not data["card_number"].endswith(p.last_four)
+            or (p.provider_id and remote != p.provider_id)
+        ):
+            raise GatewayError
+        status = {
+            "pending": "pending",
+            "processing": "pending",
+            "completed": "finished",
+            "cancelled": "failed",
+            "failed": "failed",
+        }[data["status"]]
+        return remote, status
+    except (
+        ValueError,
+        KeyError,
+        AttributeError,
+        TypeError,
+        ArithmeticError,
+        aiohttp.ClientError,
+        asyncio.TimeoutError,
     ) as exc:
         raise GatewayError from exc

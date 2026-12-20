@@ -1,5 +1,6 @@
 from urllib.parse import quote
 
+from ..channels import balances
 from ..finance import activate, reserve
 from ..loyalty import completed, earned, invites, spent, tier
 from ..models import Activation, Entry, Promo, now
@@ -80,11 +81,11 @@ def referral_stats(v, db, u):
         Уровень=cur[0],
         Вознаграждение=pct(cur[2]),
         Приглашено=n,
-        Активных_покупателей=active,
+        Пополняли_баланс=active,
     ).block(
         tr("Статистика"),
         Всего_заработано=rub(total),
-        Доступно_для_вывода=rub(u.ref),
+        Доступно_для_вывода=rub(sum(balances(db.cfg, u).values())),
         В_обработке=rub(held),
         Использовано=rub(total + u.debt - u.ref - held),
     )
@@ -111,7 +112,8 @@ def account(db, u, key, args, text, bot):
             Общий_баланс=rub(u.total),
             Основной_баланс=rub(u.cash),
             Бонусы=rub(u.bonus),
-            Доступно_для_вывода=rub(u.ref),
+            Реферальный_баланс=rub(u.ref),
+            Доступно_для_вывода=rub(sum(balances(db.cfg, u).values())),
         )
         if reserve(db, u):
             money[tr("В_резерве")] = rub(reserve(db, u))
@@ -160,9 +162,7 @@ def account(db, u, key, args, text, bot):
     if key == "refs":
         link = f"https://t.me/{bot}?start=ref_{u.id}"
         v.block(tr("Реферальная программа")).note(
-            tr(
-                "Приглашайте новых покупателей и получайте процент от покупок с основного баланса."
-            )
+            tr("Получайте процент от каждого пополнения приглашённых пользователей.")
         )
         referral_stats(v, db, u).block(tr("Ваша реферальная ссылка")).note(link)
 

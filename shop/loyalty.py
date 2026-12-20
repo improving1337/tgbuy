@@ -51,4 +51,11 @@ def tier(db, u, ref=False):
 
 def invites(db, u):
     ids = {x.id for x in db.all(User) if x.parent == u.id}
-    return len(ids), len(ids & {o.uid for o in completed(db)})
+    return len(ids), len(
+        ids
+        & {
+            x.uid
+            for x in db.all(Entry)
+            if x.kind == "deposit" and x.id > db.cfg.get("last_demo_entry", 0)
+        }
+    )

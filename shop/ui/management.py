@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from ..admin import apply, promo_values, setting, verified_reward
+from ..admin import apply, promo_values, setting
 from ..catalog import units
 from ..config import settings
 from ..icons import ICONS, icon_id
@@ -23,6 +23,7 @@ from .buy import history, receipt
 from .community import respond, thread
 from .deposits import METHOD, STATES, bank_total, payout_detail, rate_text, usdt
 from .locale_ru import tr
+from .payments import systems
 from .reports import report
 from .texts import FIELDS, OP, PAGES, STATUS, TYPES, WITHDRAW
 
@@ -36,6 +37,7 @@ PROPS = dict(
 )
 ROOT = ["admin"]
 ACTIONS = dict(
+    system=tr("Платёжная система"),
     start_link=tr("Стартовое сообщение"),
     convert=tr("Зачислить старый счёт"),
     pay=tr("Выплатить через xRocket"),
@@ -65,6 +67,13 @@ def listing(v, title, items, i, route, render):
 def describe(action):
     kind, *a = action
     title = ACTIONS[kind]
+    if kind == "system":
+        name, key, value = a
+        if key == "asysfee":
+            return f"{name} · " + tr("Комиссия: {0}", pct(value))
+        if key == "asysmove":
+            return f"{name} · " + tr("Позиция: {0}", value)
+        return f"{name} · {on(value)}"
     if kind == "start_link":
         return f"{title} · {a[0]}"
     if kind == "batch":
@@ -75,6 +84,13 @@ def describe(action):
             rub(a[2]),
         )
     if kind == "pay":
+        if a[3] is None:
+            return tr(
+                "Выплатить {0} на карту РФ · заявка #{1} · Telegram ID {2}",
+                rub(a[2]),
+                a[0],
+                a[1],
+            )
         return f"{title} #{a[0]} · Telegram ID {a[1]} · {rub(a[2])} → {usdt(a[3])}"
     if kind == "reward":
         return tr(
@@ -256,6 +272,8 @@ def format_setting(k, val):
 
 def manage(db, u, key, args, text):
     v = View()
+    if key.startswith("asys"):
+        return systems(db, u, key, args, text)
     if key == "admin":
         return report(db, dashboard=True)
     if key == "astats":
@@ -267,7 +285,7 @@ def manage(db, u, key, args, text):
         apply(db, u, action, why)
         if action[0] == "pay":
             v.request = ["payout", action[1], "submit"]
-            return v.block(tr("Запрос в xRocket")).back("apayments", 0)
+            return v.block(tr("Проверка выплаты")).back("apayments", 0)
         if action[0] == "batch":
             back = ["aproducts", 0]
         if action[0] == "promo":
@@ -355,23 +373,6 @@ def manage(db, u, key, args, text):
             if state != p.status:
                 v.btn(label, "areason", ["product", p.id, "status", state], back)
         return v.back("aproducts", 0)
-    if key == "areward":
-        x = db[User][args[0]]
-        if text is None:
-            return v.block(
-                tr("Подтверждённая покупка"), Покупатель=x.id, Пригласил=x.parent
-            ).ask(
-                tr(
-                    "Только для проверенной покупки вне каталога. Введите уникальный номер заказа и оплаченную собственными средствами сумму в рублях через пробел."
-                ),
-                [key, x.id],
-                ["auser", x.id],
-                ROOT,
-            )
-        order_id, paid = text.split(maxsplit=1)
-        return reason(
-            ["reward", *verified_reward(db, x, order_id, number(paid))], ["auser", x.id]
-        )
     if key == "ausers":
         v.btn(tr("Поиск по ID или никнейму"), "asearch", icon="search")
         return listing(
@@ -448,10 +449,6 @@ def manage(db, u, key, args, text):
         ).btn(tr("Изменить основной баланс"), "abalance", x.id, icon="wallet").btn(
             tr("Реферальная статистика"), "arefs", x.id, icon="group"
         )
-        if x.id > 0 and x.parent and x.parent > 0:
-            v.btn(
-                tr("Подтвердить покупку приглашённого"), "areward", x.id, icon="group"
-            )
         if x.id != u.id:
             v.btn(
                 tr("Разблокировать") if x.blocked else tr("Заблокировать"),
@@ -567,7 +564,7 @@ def manage(db, u, key, args, text):
         )
     if key == "apcheck":
         v.request = ["payout", args[0], "check"]
-        return v.block(tr("Запрос в xRocket")).back("apayments", 0)
+        return v.block(tr("Проверка выплаты")).back("apayments", 0)
     if key == "apayment":
         return payout_detail(db, u, args[0], True)
     if key == "atickets":
@@ -660,8 +657,11 @@ def manage(db, u, key, args, text):
         info = key == "ainfo"
         v.block(tr("Информация") if info else tr("Настройки"))
         if not info:
+            v.btn(tr("Платёжные системы"), "asystems", icon="wallet")
             v.btn(tr("Стартовые сообщения"), "alinks", 0, icon="edit")
         for k in PAGES if info else FIELDS:
+            if k in ("fee", "rocket"):
+                continue
             label = PAGES[k][0] if info else FIELDS[k]
             val = format_setting(k, db.cfg[k])
             v.btn(

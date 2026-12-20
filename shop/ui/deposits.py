@@ -2,7 +2,7 @@ import re
 from decimal import Decimal
 from time import time
 
-from .. import banka
+from .. import banka, cards, channels
 from ..config import settings
 from ..deposits import create, create_bank, invoices
 from ..finance import converted, from_usdt, quote, reserve, resolve, withdraw
@@ -10,6 +10,7 @@ from ..models import Payment, RocketInvoice
 from ..xrocket import PENDING, amount
 from .base import View, b, date, e, number, pct, rub
 from .locale_ru import tr
+from .payments import METHOD, PAYOUT
 from .texts import WITHDRAW
 
 STATES = {
@@ -22,7 +23,15 @@ STATES = {
 }
 
 
-METHOD = {"sbp": tr("СБП"), "card": tr("Карта"), "xrocket": "xRocket"}
+def reward_message(buyer, bill, rate, reward):
+    return tr(
+        "💰 <b>Реферальная комиссия!</b>\n\nВаш реферал <b>{0}</b> пополнил баланс на {1}\n\n🎁 Ваша комиссия ({2}): {3}\nℹ️ Способ пополнения: {4}\n\n💎 Средства зачислены на ваш баланс и доступны для вывода",
+        e(buyer.display_name or buyer.name),
+        rub(bill.rubles),
+        pct(rate),
+        rub(reward),
+        METHOD[bill.method],
+    )
 
 
 def bank_total(cents):
@@ -89,7 +98,7 @@ def bank_detail(u, item, failed):
                 rub(item.rubles),
             )
         )
-        if item.cents != item.rubles * (100 + banka.FEE):
+        if item.fee_kopecks is None and item.cents != item.rubles * 100:
             v.note(
                 tr(
                     "Комиссия по счёту Banka Bot: <b>{0}</b>. Проверьте итог перед оплатой.",
@@ -224,6 +233,8 @@ def payout_detail(db, u, pid, admin=False, failed=False):
     v = View().block(
         tr("Заявка #{0}", pid),
         Telegram_ID=p.uid,
+        Способ_вывода=PAYOUT[p.method],
+        **({"Карта": "•••• " + p.last_four} if p.last_four else {}),
         Сумма=rub(p.amount),
         **(dict(Курс=rate_text(p.rate), К_выплате=usdt(p.cents)) if p.rate else {}),
         Дата=date(p.date),
@@ -232,16 +243,17 @@ def payout_detail(db, u, pid, admin=False, failed=False):
     if not p.reference:
         v.note(tr("Архивная заявка."))
     else:
-        v.note(mode())
         if admin:
             v.block(
                 tr("Сверка выплаты"),
-                clientPayoutId=p.reference,
-                ID_xRocket=p.provider_id or "—",
+                Номер_запроса=p.reference,
+                ID_выплаты=p.provider_id or "—",
             )
         if failed:
             v.note(
-                tr("Статус не подтверждён. Сумма остаётся в резерве до ответа xRocket.")
+                tr(
+                    "Статус не подтверждён. Сумма остаётся в резерве до ответа платёжной системы."
+                )
             )
         if p.status == "sending":
             v.btn(
@@ -251,9 +263,11 @@ def payout_detail(db, u, pid, admin=False, failed=False):
                 icon="refresh",
             )
         if admin and p.status in ("waiting", "processing"):
-            if available(db):
+            if channels.enabled(db.cfg, p.method):
                 v.btn(
-                    tr("Выплатить через xRocket"),
+                    tr("Выплатить через xRocket")
+                    if p.method == "xrocket"
+                    else tr("Выплатить на карту РФ"),
                     "areason",
                     ["pay", pid, p.uid, p.amount, p.cents],
                     ["apayment", pid],
@@ -324,46 +338,123 @@ def preview(db, u, purpose, n, rate):
         v = View()
         v.request = ["invoice", bill.id, "create"]
         return v
-    v = View().block(
-        tr("Подтвердите заявку"),
-        Сумма=rub(n),
-        Telegram_ID=u.id,
-        Источник=tr("Реферальный баланс"),
-        Курс=rate_text(rate),
-        К_выплате=usdt(cents),
+    return confirm_withdraw(
+        u, n, "xrocket", ["xwithdraw", n, rate, fee, until, exact], usdt(cents)
     )
-    v.note(mode() + " · " + tr("Подтвердите курс в течение 2 минут."))
-    return v.btn(
-        tr("Подтвердить"),
-        "xwithdraw",
-        n,
-        rate,
-        fee,
-        until,
-        exact,
-        icon="confirm",
-    ).back(*back, cancel=["profile"])
+
+
+def confirm_withdraw(u, n, method, action, detail):
+    v = View().block(
+        tr("Подтверждение заявки на вывод"),
+        Сумма_вывода=rub(n),
+        Способ_вывода=PAYOUT[method],
+        Остаток_баланса=rub(u.ref - n),
+    )
+    if method == "xrocket":
+        v.note(
+            tr(
+                "Средства поступят на ваш счёт в @xRocket. Подтвердите вывод {0}.",
+                detail,
+            )
+        )
+    else:
+        v.note(tr("Подтвердите вывод на карту •••• {0}.", detail))
+    return v.btn(tr("Подтвердить"), *action, icon="confirm").btn(
+        tr("Отменить"), "profile", icon="cancel"
+    )
+
+
+def withdrawal(db, u, key, args, text):
+    c = db.cfg
+    v = View()
+    amounts = {m: value for m, value in channels.balances(c, u).items() if value > 0}
+    if key == "withdraw" and text is None:
+        v.block(
+            tr("Вывод средств"),
+            Доступно_для_вывода=rub(sum(amounts.values())),
+            Минимум=rub(c["wmin"]),
+            Максимум=rub(c["wmax"]),
+            В_обработке=rub(reserve(db, u)),
+        ).btn(tr("Мои заявки"), "xrequests", 0, icon="history")
+        if not amounts:
+            return v.note(tr("Нет доступных средств для вывода.")).back("profile")
+        return v.ask(
+            tr("Введите сумму в рублях:"), ["withdraw"], ["profile"], ["profile"]
+        )
+    n = number(text if key == "withdraw" else args[0], c["wmin"], c["wmax"])
+    if not amounts or n > max(amounts.values()):
+        return (
+            v.block(tr("Недостаточно средств по одному способу"))
+            .note(tr("Оформите отдельную заявку для каждого способа."))
+            .note(
+                "\n".join(f"{PAYOUT[m]} · {rub(value)}" for m, value in amounts.items())
+            )
+            .back("withdraw", cancel=["profile"])
+        )
+    if (key == "withdraw" or key == "xchoose" and len(args) == 1) and len(amounts) > 1:
+        labels = {
+            "xrocket": tr("Доступно для вывода xRocket"),
+            "card": tr("Доступно для вывода карта РФ"),
+        }
+        v.block(
+            tr("Выберите способ выплаты"),
+            **{labels[m]: rub(value) for m, value in amounts.items()},
+        )
+        for m, value in amounts.items():
+            if value >= n:
+                v.btn(PAYOUT[m], "xchoose", n, m, icon="withdraw")
+        return v.back("withdraw", cancel=["profile"])
+    method = args[1] if len(args) > 1 else next(iter(amounts))
+    if n > amounts.get(method, 0):
+        raise ValueError
+    if method == "xrocket":
+        v.request = ["rate", "out", n]
+        return v
+    if key == "xcardconfirm":
+        return payout_detail(
+            db, u, withdraw(db, u, n, None, "card", args[2], args[3]).id
+        )
+    if text is None or key != "xcard":
+        return v.block(tr("Вывод на карту РФ"), Сумма=rub(n)).ask(
+            tr(
+                "Введите только номер карты. Не отправляйте срок действия, CVV, PIN или коды. Чат с ботом без сквозного шифрования. Бот попытается удалить сообщение и передаст номер в Banka Bot после одобрения заявки."
+            ),
+            ["xcard", n, "card"],
+            ["xchoose", n] if len(amounts) > 1 else ["withdraw"],
+            ["profile"],
+        )
+    try:
+        token, last = cards.seal(text, u.id, n)
+    except ValueError:
+        return v.block(tr("Проверьте номер карты")).ask(
+            tr("Введите номер карты без других реквизитов."),
+            ["xcard", n, "card"],
+            ["withdraw"],
+            ["profile"],
+        )
+    return confirm_withdraw(
+        u, n, "card", ["xcardconfirm", n, "card", token, last], last
+    )
 
 
 def deposits(db, u, key, args, text):
     v = View()
     c = db.cfg
+    if key in ("withdraw", "xchoose", "xcard", "xcardconfirm"):
+        return withdrawal(db, u, key, args, text)
     if key == "deposit":
         v.block(tr("Пополнение баланса")).note(
             tr("Текущий баланс: <b>{0}</b>", rub(u.total))
         )
-        if available(db) or banka.enabled():
+        methods = channels.available_methods(c)
+        if methods:
             v.note(
                 tr("Чтобы пополнить баланс, выберите способ оплаты из вариантов ниже.")
             )
-        if available(db):
-            provider = mode() if settings.xrocket_testnet else "xRocket"
-            v.btn(f"{provider} [{c['fee'] / 100:g}%]", "xamount", icon="wallet")
-        if banka.enabled():
-            for method in banka.METHODS:
-                v.btn(
-                    f"{METHOD[method]} [{banka.FEE}%]", "xbank", method, icon="wallet"
-                )
+        for m in methods:
+            name = mode() if m == "xrocket" and settings.xrocket_testnet else METHOD[m]
+            route = ["xamount"] if m == "xrocket" else ["xbank", m]
+            v.btn(f"{name} [{channels.fee(c, m) / 100:g}%]", *route, icon="wallet")
         if not v.rows:
             v.note(tr("Способы пополнения временно недоступны.")).btn(
                 tr("Связаться с поддержкой"), "help", icon="support"
@@ -371,15 +462,15 @@ def deposits(db, u, key, args, text):
         return v.btn(tr("Отмена"), "profile", icon="cancel")
     if key == "xbank":
         method, *choice = args
-        if method not in banka.METHODS or not banka.enabled():
+        if method not in banka.METHODS or not channels.enabled(c, method):
             return v.block(tr("Способы пополнения временно недоступны.")).back(
                 "deposit"
             )
-        low, high = c["low"], min(c["high"], banka.MAX_CREDIT)
+        low, high = c["low"], channels.limit(c, method)
         if not choice and text is None:
             v.block(
                 tr("Пополнение через {0}", METHOD[method]),
-                Комиссия=f"{banka.FEE}%",
+                Комиссия=pct(channels.fee(c, method)),
                 Минимум=rub(low),
                 Максимум=rub(high),
             )
@@ -444,30 +535,12 @@ def deposits(db, u, key, args, text):
             )
             .btn(tr("В профиль"), "profile", icon="back")
         )
-    if key in ("xamount", "withdraw"):
-        out = key == "withdraw"
-        if out:
-            v.block(
-                tr("Вывод средств"),
-                Доступно_для_вывода=rub(u.ref),
-                Минимум=rub(c["wmin"]),
-                Максимум=rub(c["wmax"]),
-                В_обработке=rub(reserve(db, u)),
-            ).btn(tr("Мои заявки"), "xrequests", 0, icon="history")
+    if key == "xamount":
         if not available(db):
             return v.note(tr("Операции через xRocket временно недоступны.")).back(
                 "profile"
             )
         if not args and text is None:
-            if out:
-                return v.ask(
-                    tr(
-                        "Введите сумму в рублях. После одобрения деньги поступят через xRocket на ваш Telegram ID."
-                    ),
-                    [key],
-                    ["profile"],
-                    ["profile"],
-                )
             v.block(
                 tr("Пополнение через xRocket Pay"),
                 Комиссия=pct(c["fee"]),
@@ -495,20 +568,16 @@ def deposits(db, u, key, args, text):
                 ["deposit"],
                 ["profile"],
             )
-        if (
-            not out
-            and text
-            and re.fullmatch(r"[0-9]{1,10}(?:[.,][0-9]{1,2})?\s*USDT", text, re.I)
-        ):
+        if text and re.fullmatch(r"[0-9]{1,10}(?:[.,][0-9]{1,2})?\s*USDT", text, re.I):
             cents = int(Decimal(text[:-4].strip().replace(",", ".")) * 100)
             v.request = ["rate", "usdt", cents]
             return v.block(tr("Запрос в xRocket")).back("deposit")
         n = number(
             args[0] if args else text,
-            c["wmin"] if out else c["low"],
-            min(u.ref, c["wmax"]) if out else c["high"],
+            c["low"],
+            c["high"],
         )
-        v.request = ["rate", "out" if out else "in", n]
+        v.request = ["rate", "in", n]
     elif key in ("xwithdraw", "xcreate"):
         n, rate, fee, until, exact = args
         if time() > until:
@@ -542,4 +611,6 @@ def deposits(db, u, key, args, text):
         return payout_detail(db, u, p.id)
     else:
         raise ValueError
-    return v.block(tr("Запрос в xRocket")).back("profile")
+    return v.block(
+        tr("Проверка выплаты") if key == "xpcheck" else tr("Запрос в xRocket")
+    ).back("profile")

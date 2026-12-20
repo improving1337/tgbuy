@@ -6,3 +6,4 @@ redis>=5,<8
 pydantic-settings>=2.8,<3
 aiohttp>=3.12,<4
 aiosqlite>=0.20,<1
+cryptography>=44

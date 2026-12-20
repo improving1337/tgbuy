@@ -1,6 +1,7 @@
 from decimal import ROUND_CEILING, ROUND_DOWN, ROUND_HALF_UP, Decimal
 from uuid import uuid4
 
+from . import cards, channels
 from .config import settings
 from .loyalty import percent
 from .models import Activation, Entry, Payment, Promo, User, now
@@ -10,10 +11,13 @@ def log(db, u, kind, amount, source=0):
     db.add(Entry, uid=u.id, kind=kind, amount=amount, source=source)
 
 
-def credit_ref(u, amount):
+def credit_ref(u, amount, bank=0):
+    before = u.ref
     net = u.ref + amount - u.debt
     u.ref = max(net, 0)
     u.debt = max(-net, 0)
+    # bank_ref is a subset of ref. Legacy reversals consume xRocket first.
+    u.bank_ref = min(u.ref, u.bank_ref + min(bank, max(0, u.ref - before)))
 
 
 def reserve(db, u):
@@ -44,22 +48,29 @@ def converted(cents, rate):
     )
 
 
-def withdraw(db, u, n, rate):
+def withdraw(db, u, n, rate, method="xrocket", sealed=None, last=None):
     if (
-        not settings.xrocket_token
-        or not db.cfg["rocket"]
+        n > channels.balances(db.cfg, u).get(method, 0)
         or u.id <= 0
         or u.blocked
         or u.debt
         or not db.cfg["wmin"] <= n <= min(db.cfg["wmax"], u.ref)
     ):
         raise ValueError
-    _, cents = quote(db.cfg, n, rate, True)
+    cents = None
+    if method == "card":
+        cards.unseal(sealed, u.id, n, last)
+        u.bank_ref -= n
+    else:
+        _, cents = quote(db.cfg, n, rate, True)
     p = db.add(
         Payment,
         uid=u.id,
         amount=n,
         kind="withdraw",
+        method=method,
+        sealed_card=sealed,
+        last_four=last,
         reference=uuid4().hex,
         rate=rate,
         cents=cents,
@@ -71,7 +82,8 @@ def withdraw(db, u, n, rate):
 
 
 def release(db, p, status):
-    credit_ref(db[User][p.uid], p.amount)
+    p.sealed_card = None
+    credit_ref(db[User][p.uid], p.amount, p.amount if p.method == "card" else 0)
     log(db, db[User][p.uid], "release", p.amount, p.id)
     p.status = status
 
@@ -96,8 +108,7 @@ def resolve(db, u, p, state):
 def approve(db, p, admin):
     user = db[User][p.uid]
     if (
-        not settings.xrocket_token
-        or not db.cfg["rocket"]
+        not channels.enabled(db.cfg, p.method)
         or user.id <= 0
         or user.blocked
         or user.debt
@@ -108,6 +119,8 @@ def approve(db, p, admin):
         or p.status not in ("waiting", "processing")
     ):
         raise ValueError
+    if p.method == "card":
+        cards.unseal(p.sealed_card, p.uid, p.amount, p.last_four)
     # Persist the irreversible transition before the only permitted POST.
     p.status = "sending"
     p.checked_at = now()
