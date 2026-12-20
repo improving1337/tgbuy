@@ -62,6 +62,7 @@ class Product(Record):
     name: Mapped[str] = col(unique=True)
     price: Mapped[int]
     description: Mapped[str]
+    after_purchase: Mapped[str] = col(default="")
     license: Mapped[str]
     format: Mapped[str] = col(default="ZIP")
     status: Mapped[str] = col(default="visible")

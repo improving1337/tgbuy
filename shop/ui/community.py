@@ -1,6 +1,7 @@
 from ..models import Order, Ticket, now
 from .base import View, b, date, e
 from .locale_ru import tr
+from .projects import projects
 from .texts import CATEGORIES, DEFAULTS, PAGES, STATUS
 
 
@@ -88,6 +89,8 @@ def support_notice(t, buyer):
 
 def community(db, u, key, args, text):
     v = View()
+    if key == "projects":
+        return projects(db, key, args)
     if key in ("info", "news"):
         v.block(tr("Информация")).note(
             tr("Здесь собраны инструкции, правила магазина и ответы на частые вопросы.")
@@ -97,6 +100,7 @@ def community(db, u, key, args, text):
             for k, (label, _) in PAGES.items()
         ]
         v.row(*links[:2]).row(*links[2:4]).row(links[4]).row(links[5])
+        v.btn(tr("Наши проекты"), "projects", 0, icon="group")
         news = db.cfg.get("news") or DEFAULTS["news"]
         return v.btn(tr("Канал с новостями"), "url", news, icon="news").btn(
             tr("Связаться с поддержкой"), "help", icon="support"

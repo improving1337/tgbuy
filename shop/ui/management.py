@@ -24,6 +24,7 @@ from .community import respond, thread
 from .deposits import METHOD, STATES, bank_total, payout_detail, rate_text, usdt
 from .locale_ru import tr
 from .payments import systems
+from .projects import projects
 from .reports import report
 from .texts import FIELDS, OP, PAGES, STATUS, TYPES, WITHDRAW
 
@@ -31,12 +32,14 @@ PROPS = dict(
     name=tr("Название"),
     price=tr("Цена"),
     description=tr("Описание"),
-    license=tr("Лицензия"),
+    after_purchase=tr("Сообщение после покупки"),
     format=tr("Формат"),
     stock=tr("Остаток"),
 )
+SKIP = dict(description=tr("Без описания"), after_purchase=tr("Без сообщения"))
 ROOT = ["admin"]
 ACTIONS = dict(
+    project=tr("Проект"),
     system=tr("Платёжная система"),
     start_link=tr("Стартовое сообщение"),
     convert=tr("Зачислить старый счёт"),
@@ -67,6 +70,12 @@ def listing(v, title, items, i, route, render):
 def describe(action):
     kind, *a = action
     title = ACTIONS[kind]
+    if kind == "project":
+        return (
+            tr("Удалить проект «{0}»?", a[1])
+            if a[2] is None
+            else tr("Проект «{0}» · {1}", a[1], a[2])
+        )
     if kind == "system":
         name, key, value = a
         if key == "asysfee":
@@ -111,6 +120,8 @@ def describe(action):
     if kind in ("ticket", "payment", "review"):
         return f"{title} #{a[0]} · {(WITHDRAW if kind == 'payment' else STATUS)[a[1]]}"
     if kind == "product":
+        if a[1] in SKIP and not a[2]:
+            return f"{title} #{a[0]} · {SKIP[a[1]]}"
         return (
             f"{title} #{a[0]} · "
             + PROPS.get(a[1], tr("Статус"))
@@ -156,7 +167,7 @@ def batch(db, key, args, text):
     v = View()
     if key == "abatch":
         return (
-            v.block(tr("Новая партия · 1 из 4"))
+            v.block(tr("Новая партия"))
             .btn(tr("Создать позицию"), "anew", icon="plus")
             .btn(tr("Выбрать существующую"), "achoose", 0, icon="cart")
             .back("admin", cancel=ROOT)
@@ -174,7 +185,7 @@ def batch(db, key, args, text):
         )
     if key == "anew":
         if text is None:
-            return v.block(tr("Новая позиция")).ask(
+            return v.block(tr("Новая позиция · 1 из 6")).ask(
                 tr("Введите точное уникальное название до 48 символов."),
                 ["anew"],
                 ["abatch"],
@@ -182,24 +193,69 @@ def batch(db, key, args, text):
             )
         key, args, text = ("aprice", [0, product_name(db, text), 0], None)
     pid, name, count, *rest = args
+    files = count or []
+    if not isinstance(files, list):
+        raise ValueError
     if key == "aprice":
+        options = rest[0] if rest else {}
         if text is None:
-            v.block(tr("Цена · 2 из 4"), Товар=name)
+            v.block(tr("Цена · 2 из {0}", 4 if pid else 6), Товар=name)
             if pid:
                 v.note(tr("Текущая цена: ") + rub(db[Product][pid].price))
             return v.ask(
                 tr("Введите цену за единицу от 1 до 1 000 000 ₽."),
                 ["aprice", *args],
-                ["abatch"],
+                ["achoose", 0] if pid else ["anew"],
                 ROOT,
             )
-        rest = [number(text)]
+        price = number(text)
+        key = "apreview" if files else "aunits" if pid else "afield"
+        rest = [price, options, "description"]
         text = None
-        key = "apreview" if count else "aunits"
     price = rest[0]
-    files = count or []
-    if not isinstance(files, list):
-        raise ValueError
+    options = rest[1] if len(rest) > 1 else {}
+    if key == "afield":
+        field = rest[2]
+        if len(rest) > 3:
+            text = rest[3]
+        if text is not None:
+            if len(text) > 800:
+                raise ValueError
+            options = {**options, field: text}
+            if field == "description":
+                field = "after_purchase"
+            else:
+                key = "aunits"
+            text = None
+        if key == "afield":
+            route = ["afield", pid, name, files, price, options, field]
+            description = field == "description"
+            back = (
+                ["aprice", pid, name, files, options]
+                if description
+                else ["afield", pid, name, files, price, options, "description"]
+            )
+            v.block(
+                tr("Описание · 3 из 6")
+                if description
+                else tr("Сообщение после покупки · 4 из 6"),
+                Товар=name,
+            )
+            if options.get(field):
+                v.note(e(options[field])).btn(
+                    tr("Оставить текст"), *route, options[field], icon="confirm"
+                )
+            v.btn(SKIP[field], *route, "", icon="forward")
+            return v.ask(
+                tr("Введите описание товара")
+                if description
+                else tr("Введите сообщение после покупки"),
+                route,
+                back,
+                ROOT,
+            )
+    if not pid and "description" not in options:
+        options = {"description": "", "after_purchase": ""}
     if key == "aunits":
         if text is not None:
             if not isinstance(text, list):
@@ -208,7 +264,11 @@ def batch(db, key, args, text):
             files = [*files, *(x for x in text if x["message"] not in seen)]
             if len(files) > 500:
                 raise ValueError
-        v.block(tr("Загрузка ZIP · 3 из 4"), Товар=name, Добавлено=len(files))
+        v.block(
+            tr("Загрузка ZIP · 3 из 4") if pid else tr("Загрузка ZIP · 5 из 6"),
+            Товар=name,
+            Добавлено=len(files),
+        )
         if files:
             v.note("\n".join(e(x["name"]) for x in files[-5:]))
             v.btn(
@@ -218,37 +278,50 @@ def batch(db, key, args, text):
                 name,
                 files,
                 price,
+                options,
                 icon="forward",
             )
         return v.ask(
             tr(
                 "Отправьте ZIP-файлы по одному или группой. Один архив — одна единица товара. До 500 архивов по 20 МБ."
             ),
-            ["aunits", pid, name, files, price],
-            ["aprice", pid, name, files],
+            ["aunits", pid, name, files, price, options],
+            ["aprice", pid, name, files, options]
+            if pid
+            else ["afield", pid, name, files, price, options, "after_purchase"],
             ROOT,
         )
     count = len(files)
     number(count, 1, 500)
     v.block(
-        tr("Новая партия товаров · 4 из 4"),
+        tr("Новая партия товаров · 4 из 4")
+        if pid
+        else tr("Новая партия товаров · 6 из 6"),
         Название=name,
         Цена_за_единицу=rub(price),
         Количество=tr("{0} шт.", count),
         Стоимость_партии=rub(price * count),
     )
+    if not pid:
+        for field in SKIP:
+            if options.get(field):
+                v.block(PROPS[field]).note(e(options[field]))
+            else:
+                v.note(SKIP[field])
     v.btn(
         tr("Подтвердить добавление"),
         "areason",
-        ["batch", pid, name, price, files],
-        ["apreview", pid, name, files, price],
+        ["batch", pid, name, price, files, options],
+        ["apreview", pid, name, files, price, options],
         icon="confirm",
     )
     if count < 500:
-        v.btn(tr("Добавить ещё"), "aunits", pid, name, files, price, icon="plus")
-    return v.btn(tr("Изменить цену"), "aprice", pid, name, files, icon="tag").back(
-        "aunits", pid, name, files, price, cancel=ROOT
-    )
+        v.btn(
+            tr("Добавить ещё"), "aunits", pid, name, files, price, options, icon="plus"
+        )
+    return v.btn(
+        tr("Изменить цену"), "aprice", pid, name, files, options, icon="tag"
+    ).back("aunits", pid, name, files, price, options, cancel=ROOT)
 
 
 def format_setting(k, val):
@@ -272,6 +345,8 @@ def format_setting(k, val):
 
 def manage(db, u, key, args, text):
     v = View()
+    if key.startswith("aproject"):
+        return projects(db, key, args, text)
     if key.startswith("asys"):
         return systems(db, u, key, args, text)
     if key == "admin":
@@ -295,7 +370,7 @@ def manage(db, u, key, args, text):
             .btn(tr("Вернуться"), *back, icon="back")
             .btn(tr("В панель"), "admin", icon="settings")
         )
-    if key in ("abatch", "achoose", "anew", "aprice", "aunits", "apreview"):
+    if key in ("abatch", "achoose", "anew", "aprice", "afield", "aunits", "apreview"):
         return batch(db, key, args, text)
     if key in ("aproducts", "aarchive"):
         archived = key == "aarchive"
@@ -319,6 +394,26 @@ def manage(db, u, key, args, text):
         n = len(units(db, p))
         if key == "aedit":
             k = args[1]
+            if k not in PROPS:
+                raise ValueError
+            if text is None and k in SKIP:
+                if getattr(p, k):
+                    v.block(PROPS[k]).note(e(getattr(p, k)))
+                    v.btn(
+                        SKIP[k],
+                        "areason",
+                        ["product", p.id, k, ""],
+                        back,
+                        icon="delete",
+                    )
+                return v.ask(
+                    tr("Введите описание товара")
+                    if k == "description"
+                    else tr("Введите сообщение после покупки"),
+                    ["aedit", p.id, k],
+                    back,
+                    ROOT,
+                )
             if text is None:
                 hint = {
                     "name": tr("Уникальное, до 48 символов"),
@@ -357,9 +452,11 @@ def manage(db, u, key, args, text):
             Оборот=rub(sum(o.amount for o in orders)),
             Статус=STATUS[p.status],
             Формат=p.format,
-        ).block(tr("Описание")).note(e(p.description)).block(tr("Лицензия")).note(
-            e(p.license)
         )
+        if p.description:
+            v.block(tr("Описание")).note(e(p.description))
+        if p.after_purchase:
+            v.block(PROPS["after_purchase"]).note(e(p.after_purchase))
         buttons = [
             b(label, "aedit", p.id, k, icon="settings") for k, label in PROPS.items()
         ]
@@ -656,7 +753,9 @@ def manage(db, u, key, args, text):
     if key in ("ainfo", "asettings"):
         info = key == "ainfo"
         v.block(tr("Информация") if info else tr("Настройки"))
-        if not info:
+        if info:
+            v.btn(tr("Наши проекты"), "aprojects", 0, icon="group")
+        else:
             v.btn(tr("Платёжные системы"), "asystems", icon="wallet")
             v.btn(tr("Стартовые сообщения"), "alinks", 0, icon="edit")
         for k in PAGES if info else FIELDS:

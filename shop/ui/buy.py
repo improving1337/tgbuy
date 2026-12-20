@@ -172,9 +172,10 @@ def buy(db, u, key, args, text):
             )
         if key == "confirm":
             old = tier(db, u)[0]
+            pending = o.status == "pending"
             complete(db, u, o)
-            if o.status == "done":
-                v.request = ["documents", o.id, None]
+            if pending and o.status == "done":
+                v.request = ["documents", o.id, db[Product][o.pid].after_purchase]
             new = tier(db, u)[0]
             receipt(v, o)
             if new[1] > old[1]:
@@ -205,9 +206,9 @@ def buy(db, u, key, args, text):
             В_наличии=tr("{0} шт.", n),
             Формат=p.format,
             Продано=tr("{0} шт.", sold),
-        ).block(tr("Описание")).note(e(p.description)).block(tr("Лицензия")).note(
-            e(p.license)
         )
+        if p.description:
+            v.block(tr("Описание")).note(e(p.description))
         if n:
             v.btn(tr("Купить товар"), "quantity", pid, i, icon="cart")
         else:

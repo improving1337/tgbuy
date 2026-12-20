@@ -23,6 +23,7 @@ from .panels import notice, remember, show_panel
 from .ui.community import support_notice
 from .ui.deposits import detail, payout_detail, preview
 from .ui.locale_ru import tr
+from .ui.start_links import formatted
 from .ui.texts import ERROR
 from .uploads import archive
 from .xrocket import GatewayError, api
@@ -57,6 +58,7 @@ async def send_order(msg, uid, oid):
                     ]
                 )
                 await remember(uid, msg.chat.id, sent[-1].message_id, content=True)
+        return True
     except TelegramAPIError:
         await notice(
             msg.bot,
@@ -183,7 +185,8 @@ async def handle(
             return
         if kind == "documents":
             await show_panel(msg, user.id, screen, icons, active)
-            await send_order(msg, user.id, identifier)
+            if await send_order(msg, user.id, identifier) and action:
+                await notice(msg.bot, user.id, formatted(action))
             return
         if kind == "rate":
             try:

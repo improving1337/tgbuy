@@ -22,7 +22,7 @@ from .models import (
 )
 from .orders import refund
 from .ui.base import number
-from .ui.texts import DEFAULTS, DESCRIPTION, LICENSE, PAGES, TYPES
+from .ui.texts import DEFAULTS, LICENSE, PAGES, TYPES
 
 
 def rate(s):
@@ -118,8 +118,17 @@ def apply(db, admin, action, reason):
             links[code] = body
         db[Config][1].values = {**db.cfg, "start_links": links}
         a = [code]
+    elif kind == "project":
+        pid, name, url = a
+        projects = {p["id"]: p for p in db.cfg.get("projects", [])}
+        if url is None:
+            projects.pop(pid, None)
+        else:
+            projects[pid] = dict(id=pid, name=name, url=url)
+        db[Config][1].values = {**db.cfg, "projects": list(projects.values())}
     elif kind == "batch":
-        pid, name, price, files = a
+        pid, name, price, files, *extra = a
+        options = extra[0] if extra else {}
         if not isinstance(files, list) or not 1 <= len(files) <= 500:
             raise ValueError
         p = (
@@ -129,7 +138,8 @@ def apply(db, admin, action, reason):
                 Product,
                 name=name,
                 price=price,
-                description=DESCRIPTION,
+                description=options.get("description", ""),
+                after_purchase=options.get("after_purchase", ""),
                 license=LICENSE,
             )
         )
