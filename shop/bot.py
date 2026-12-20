@@ -2,6 +2,7 @@ import asyncio
 import logging
 from contextlib import suppress
 from dataclasses import asdict
+from itertools import groupby
 from secrets import token_hex
 
 from aiogram import Dispatcher
@@ -9,6 +10,7 @@ from aiogram.exceptions import (
     TelegramAPIError,
     TelegramBadRequest,
     TelegramForbiddenError,
+    TelegramRetryAfter,
 )
 from aiogram.types import CallbackQuery, ErrorEvent, InputMediaDocument, Message, Update
 
@@ -27,7 +29,7 @@ from .ui.deposits import detail, payout_detail, preview
 from .ui.locale_ru import tr
 from .ui.start_links import formatted
 from .ui.texts import ERROR, WITHDRAW
-from .uploads import archive
+from .uploads import document
 from .xrocket import GatewayError, api
 
 
@@ -36,30 +38,21 @@ async def send_order(msg, uid, oid):
         order = db[Order][oid]
         if order.uid != uid or order.status != "done" or db[User][uid].blocked:
             return
-        files = [
-            x.archive["file_id"]
-            for x in db.all(Unit)
-            if x.delivery == oid and x.archive
-        ]
-        if not files or len(files) != order.qty:
+        items = [x.archive for x in db.all(Unit) if x.delivery == oid and x.archive]
+        if not items or len(items) != order.qty:
             raise ValueError
     try:
-        for i in range(0, len(files), 10):
-            group = files[i : i + 10]
-            caption = tr("Заказ #{0}", oid)
-            if len(group) == 1:
-                sent = await msg.answer_document(group[0], caption=caption)
-                await remember(uid, msg.chat.id, sent.message_id, content=True)
+        for kind, batch in groupby(items, key=lambda item: "text" in item):
+            if kind:
+                for item in batch:
+                    try:
+                        sent = await msg.answer(item["text"], parse_mode=None)
+                    except TelegramRetryAfter as exc:
+                        await asyncio.sleep(exc.retry_after + 1)
+                        sent = await msg.answer(item["text"], parse_mode=None)
+                    await remember(uid, msg.chat.id, sent.message_id, content=True)
             else:
-                sent = await msg.answer_media_group(
-                    [
-                        InputMediaDocument(
-                            media=file, caption=caption if j == 0 else None
-                        )
-                        for j, file in enumerate(group)
-                    ]
-                )
-                await remember(uid, msg.chat.id, sent[-1].message_id, content=True)
+                await send_files(msg, uid, oid, [item["file_id"] for item in batch])
         return True
     except TelegramAPIError:
         await notice(
@@ -67,10 +60,27 @@ async def send_order(msg, uid, oid):
             uid,
             "⚠️ "
             + tr(
-                "Не удалось отправить все архивы заказа #{0}. Откройте «История покупок» → «Получить ZIP» или напишите в поддержку. Повторная выдача бесплатна.",
+                "Не удалось отправить весь заказ #{0}. Откройте «История покупок» → «Получить товар» или напишите в поддержку. Повторная выдача бесплатна.",
                 oid,
             ),
         )
+
+
+async def send_files(msg, uid, oid, files):
+    for i in range(0, len(files), 10):
+        group = files[i : i + 10]
+        caption = tr("Заказ #{0}", oid)
+        if len(group) == 1:
+            sent = await msg.answer_document(group[0], caption=caption)
+            await remember(uid, msg.chat.id, sent.message_id, content=True)
+        else:
+            sent = await msg.answer_media_group(
+                [
+                    InputMediaDocument(media=file, caption=caption if j == 0 else None)
+                    for j, file in enumerate(group)
+                ]
+            )
+            await remember(uid, msg.chat.id, sent[-1].message_id, content=True)
 
 
 async def notify_admin(bot, admin, tid, text, icons):
@@ -107,29 +117,42 @@ async def handle(
                 owner
                 and not owner.blocked
                 and (owner.screen.get("input") or [None])[0] == "aunits"
+                and isinstance(owner.screen["input"][-1], dict)
+                and owner.screen["input"][-1].get("mode") == "file"
             )
         if not uploading:
             await notice(
                 msg.bot,
                 user.id,
-                "ℹ️ "
-                + tr("Откройте /admin → Добавить товары и перейдите к загрузке ZIP."),
+                "ℹ️ " + tr("Откройте /admin → Добавить товары и выберите «Файл»."),
             )
             return
         try:
-            files = [await archive(part) for part in (album or [msg])]
+            files = [await document(part) for part in (album or [msg])]
         except ValueError:
             await notice(
                 msg.bot,
                 user.id,
                 "ℹ️ "
                 + tr(
-                    "Группа не добавлена. Проверьте, что каждый файл — непустой ZIP без пароля до 20 МБ."
+                    "Файлы не добавлены. Проверьте, что документы не пустые и не содержат файлов авторизации. ZIP должен быть без пароля и до 20 МБ."
                 ),
             )
             return
     async with transaction() as db:
         old = db[User].get(user.id)
+        incoming = "" if cb else menu or (msg.text or "").strip()
+        route = old.screen.get("input") if old else None
+        if (
+            not cb
+            and not menu
+            and msg.text
+            and route
+            and route[0] == "aunits"
+            and isinstance(route[-1], dict)
+            and route[-1].get("mode") == "messages"
+        ):
+            incoming = msg.text
         card_input = (
             not cb
             and not menu
@@ -142,7 +165,7 @@ async def handle(
             db,
             user.id,
             "@" + user.username if user.username else "—",
-            "" if cb else menu or (msg.text or "").strip(),
+            incoming,
             event.data if cb else None,
             settings.admin_ids,
             bot_name,

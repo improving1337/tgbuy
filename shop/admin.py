@@ -25,6 +25,7 @@ from .models import (
 from .orders import refund
 from .ui.base import number
 from .ui.texts import DEFAULTS, LICENSE, PAGES, TYPES
+from .uploads import product_format
 
 
 def rate(s):
@@ -146,6 +147,13 @@ def apply(db, admin, action, reason):
             )
         )
         p.price = price
+        current = [unit.archive for unit in units(db, p)]
+        if (
+            not current
+            or p.format == product_format(current)
+            or product_format(files) != product_format(current)
+        ):
+            p.format = product_format(current + files)
         for file in files:
             db.add(Unit, pid=p.id, archive=file)
         a = [pid, name, price, len(files)]

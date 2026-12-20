@@ -18,6 +18,7 @@ from ..models import (
     Ticket,
     User,
 )
+from ..uploads import product_format
 from .account import operations, opfilter, referral_stats
 from .base import View, b, date, e, number, on, pct, rub
 from .buy import history, receipt
@@ -35,6 +36,7 @@ from .locale_ru import tr
 from .payments import systems
 from .projects import projects
 from .reports import report
+from .stock import collect
 from .texts import FIELDS, OP, PAGES, STATUS, TYPES, WITHDRAW
 
 PROPS = dict(
@@ -274,40 +276,7 @@ def batch(db, key, args, text):
     if not pid and "description" not in options:
         options = {"description": "", "after_purchase": ""}
     if key == "aunits":
-        if text is not None:
-            if not isinstance(text, list):
-                raise ValueError
-            seen = {x["message"] for x in files}
-            files = [*files, *(x for x in text if x["message"] not in seen)]
-            if len(files) > 500:
-                raise ValueError
-        v.block(
-            tr("Загрузка ZIP · 3 из 4") if pid else tr("Загрузка ZIP · 5 из 6"),
-            Товар=name,
-            Добавлено=len(files),
-        )
-        if files:
-            v.note("\n".join(e(x["name"]) for x in files[-5:]))
-            v.btn(
-                tr("К предпросмотру"),
-                "apreview",
-                pid,
-                name,
-                files,
-                price,
-                options,
-                icon="forward",
-            )
-        return v.ask(
-            tr(
-                "Отправьте ZIP-файлы по одному или группой. Один архив — одна единица товара. До 500 архивов по 20 МБ."
-            ),
-            ["aunits", pid, name, files, price, options],
-            ["aprice", pid, name, files, options]
-            if pid
-            else ["afield", pid, name, files, price, options, "after_purchase"],
-            ROOT,
-        )
+        return collect(pid, name, files, price, options, text, ROOT)
     count = len(files)
     number(count, 1, 500)
     v.block(
@@ -315,6 +284,7 @@ def batch(db, key, args, text):
         if pid
         else tr("Новая партия товаров · 6 из 6"),
         Название=name,
+        Формат=product_format(files),
         Цена_за_единицу=rub(price),
         Количество=tr("{0} шт.", count),
         Стоимость_партии=rub(price * count),
@@ -441,7 +411,7 @@ def manage(db, u, key, args, text):
                     "name": tr("Уникальное, до 48 символов"),
                     "price": tr("От 1 до 1 000 000 ₽"),
                     "stock": tr(
-                        "Укажите меньший остаток. Для увеличения загрузите новую партию ZIP."
+                        "Укажите меньший остаток. Для увеличения загрузите новую партию товаров."
                     ),
                     "format": tr("До 20 символов"),
                 }.get(k, tr("До 800 символов"))

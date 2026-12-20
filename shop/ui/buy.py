@@ -162,7 +162,7 @@ def buy(db, u, key, args, text):
             if o.status == "done" and any(
                 x.delivery == o.id and x.archive for x in db.all(Unit)
             ):
-                v.btn(tr("Получить ZIP"), "download", o.id, i, icon="item")
+                v.btn(tr("Получить товар"), "download", o.id, i, icon="item")
                 if key == "download":
                     v.request = ["documents", o.id, None]
             return (
