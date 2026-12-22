@@ -635,6 +635,7 @@ def manage(db, u, key, args, text):
     if key == "afinance":
         if (
             settings.xrocket_token
+            or settings.cryptobot_token
             or settings.banka_api_key
             or ton.enabled()
             or db[RocketInvoice]

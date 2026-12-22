@@ -1,7 +1,7 @@
-from . import ton
+from . import cryptobot, ton
 from .config import settings
 
-METHODS = ("xrocket", "sbp", "card", "ton")
+METHODS = ("xrocket", "sbp", "card", "ton", "cryptobot")
 
 
 def fee(c, method):
@@ -13,6 +13,8 @@ def configured(c, method):
 
 
 def connected(method):
+    if method == "cryptobot":
+        return cryptobot.enabled()
     if method == "ton":
         return ton.enabled()
     if method == "xrocket":
@@ -35,10 +37,12 @@ def balances(c, u):
             result[m] = u.ref - u.bank_ref - u.ton_ref
         elif m == "ton":
             result[m] = u.ton_ref
-        elif enabled(c, "card"):
+        elif m == "card":
             result["card"] = u.bank_ref
     return result
 
 
 def limit(c, method):
+    if method == "cryptobot":
+        return c["high"]
     return min(c["high"], 1000000 * 10000 // (10000 + fee(c, method)))

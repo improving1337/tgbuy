@@ -8,6 +8,7 @@ METHOD = {
     "sbp": tr("СБП"),
     "card": tr("Карта"),
     "xrocket": "xRocket",
+    "cryptobot": "CryptoBot",
     "ton": "TON (GRAM)",
 }
 PAYOUT = {"card": tr("Карта РФ"), "xrocket": "xRocket", "ton": "TON (GRAM)"}

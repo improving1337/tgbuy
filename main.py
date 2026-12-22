@@ -8,6 +8,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.utils.token import TokenValidationError
 from redis.asyncio import Redis
 
+from shop import cryptobot
 from shop.bot import dispatcher
 from shop.config import settings
 from shop.db import engine, migrate, transaction
@@ -41,7 +42,8 @@ async def main():
         bot_name = (await bot.me()).username
         poller = (
             asyncio.create_task(poll_deposits(bot))
-            if settings.xrocket_token
+            if cryptobot.enabled()
+            or settings.xrocket_token
             or settings.banka_api_key
             or settings.wallet_address
             else None

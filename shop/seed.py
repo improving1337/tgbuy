@@ -1,5 +1,6 @@
 """Initialize store settings and retire the original catalog once on upgrade."""
 
+from . import cryptobot
 from .config import settings
 from .models import Audit, Config, Entry, Order, Payment, Product, Promo, Unit, User
 from .ui.texts import DEFAULTS, DESCRIPTION, LICENSE
@@ -41,6 +42,12 @@ def initialize(db):
             **db.cfg,
             "payment_order": [*db.cfg["payment_order"], "ton"],
             "bank_fees": {**db.cfg["bank_fees"], "ton": 0},
+        }
+    if "cryptobot" not in db.cfg["payment_order"]:
+        config.values = {
+            **db.cfg,
+            "payment_order": [*db.cfg["payment_order"], "cryptobot"],
+            "bank_fees": {**db.cfg["bank_fees"], "cryptobot": 300},
         }
     if "start_links" not in db.cfg:
         config.values = {**db.cfg, "start_links": DEFAULTS["start_links"]}
@@ -101,6 +108,7 @@ def initialize(db):
         )
     if (
         settings.xrocket_token or settings.banka_api_key or settings.wallet_address
+        or cryptobot.enabled()
     ) and "wallet_testnet" not in db.cfg:
         config.values = {**db.cfg, "wallet_testnet": settings.xrocket_testnet}
 

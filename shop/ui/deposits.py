@@ -2,9 +2,9 @@ import re
 from decimal import Decimal
 from time import time
 
-from .. import banka, cards, channels, ton
+from .. import cards, channels, ton
 from ..config import settings
-from ..deposits import create, create_bank, create_ton, invoices
+from ..deposits import FIAT_METHODS, create, create_fiat, create_ton, invoices
 from ..finance import converted, from_usdt, quote, reserve, resolve, withdraw
 from ..models import Payment, RocketInvoice, User, now
 from ..xrocket import PENDING, amount
@@ -79,7 +79,7 @@ BANK_ERRORS = {
 }
 
 
-def bank_detail(u, item, failed):
+def fiat_detail(u, item, failed):
     v = View()
     if item.bank_error:
         return (
@@ -203,8 +203,8 @@ def detail(db, u, identifier, failed=False):
         raise ValueError
     if item.method == "ton":
         return ton_detail(item, failed)
-    if item.method in banka.METHODS:
-        return bank_detail(u, item, failed)
+    if item.method in FIAT_METHODS:
+        return fiat_detail(u, item, failed)
     fee = (
         item.fee_kopecks if item.fee_kopecks is not None else (item.fee_rub or 0) * 100
     )
@@ -580,7 +580,7 @@ def deposits(db, u, key, args, text):
         return v.btn(tr("Отмена"), "profile", icon="cancel")
     if key == "xbank":
         method, *choice = args
-        if method not in (*banka.METHODS, "ton") or not channels.enabled(c, method):
+        if method not in (*FIAT_METHODS, "ton") or not channels.enabled(c, method):
             return v.block(tr("Способы пополнения временно недоступны.")).back(
                 "deposit"
             )
@@ -618,7 +618,7 @@ def deposits(db, u, key, args, text):
             v.request = ["rate", "ton", n]
             return v
         try:
-            bill = create_bank(db, u, n, method)
+            bill = create_fiat(db, u, n, method)
         except ValueError:
             return (
                 v.block(tr("Проверьте лимиты и открытые счета"))
@@ -738,5 +738,5 @@ def deposits(db, u, key, args, text):
     else:
         raise ValueError
     return v.block(
-        tr("Проверка выплаты") if key == "xpcheck" else tr("Запрос в xRocket")
+        tr("Проверка выплаты") if key == "xpcheck" else tr("Запрос в платёжную систему")
     ).back("profile")

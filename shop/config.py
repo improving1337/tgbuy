@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     db_password_file: Path | None = None
     redis_url: str | None = None
     bot_token: SecretStr | None = None
+    cryptobot_token: SecretStr | None = None
     xrocket_token: SecretStr | None = None
     banka_api_key: SecretStr | None = None
     wallet_address: str = ""

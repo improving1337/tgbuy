@@ -8,7 +8,7 @@ from uuid import uuid4
 from aiogram.exceptions import TelegramAPIError
 from sqlalchemy import select
 
-from . import banka, channels, db, ton
+from . import banka, channels, cryptobot, db, ton
 from .config import settings
 from .finance import converted, credit_ref, from_usdt, log, quote, release
 from .loyalty import percent, tier
@@ -60,10 +60,13 @@ def create_ton(store, user, rubles, rate):
     return bill
 
 
-def create_bank(store, user, rubles, method):
+FIAT_METHODS = (*banka.METHODS, "cryptobot")
+
+
+def create_fiat(store, user, rubles, method):
     if (
         not channels.enabled(store.cfg, method)
-        or method not in banka.METHODS
+        or method not in FIAT_METHODS
         or not store.cfg["low"] <= rubles <= channels.limit(store.cfg, method)
     ):
         raise ValueError
@@ -167,8 +170,8 @@ async def synchronize(identifier, uid, action, bot=None, manual=False):
         if action == "create" and bill.status != "creating":
             raise GatewayError
     try:
-        gateway = (
-            ton if bill.method == "ton" else api if bill.method == "xrocket" else banka
+        gateway = {"ton": ton, "xrocket": api, "cryptobot": cryptobot}.get(
+            bill.method, banka
         )
         result = await gateway.sync(bill, action)
     except GatewayError:
@@ -206,7 +209,7 @@ async def synchronize(identifier, uid, action, bot=None, manual=False):
         if row.status == "paid":
             row.paid_at = now()
             row.remind_at = None
-            if row.rate or row.method in banka.METHODS:
+            if row.rate or row.method in FIAT_METHODS:
                 credit(store, row)
                 credited = row.rubles
     await send_reward(bot, store.reward_notice)
@@ -321,6 +324,7 @@ async def poll_deposits(bot):
                         ),
                         RocketInvoice.method.in_(
                             (["xrocket"] if settings.xrocket_token else [])
+                            + (["cryptobot"] if cryptobot.enabled() else [])
                             + (list(banka.METHODS) if banka.enabled() else [])
                             + (["ton"] if not settings.xrocket_testnet else [])
                         ),
