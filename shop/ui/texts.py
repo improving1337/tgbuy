@@ -69,7 +69,7 @@ DEFAULTS = dict(
         )
     },
     title=tr("TGBuy"),
-    welcome=tr("Выберите категорию товаров"),
+    welcome="Выбирай аккаунт в каталоге — я пришлю его сюда сразу после оплаты. Даже в три часа ночи 🌙",
     contact=tr("Создайте обращение ниже."),
     news="https://t.me/tgbuyinfo",
     tiers=DISCOUNTS,

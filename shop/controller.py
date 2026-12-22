@@ -3,7 +3,7 @@ from secrets import token_hex
 
 from .access import restriction
 from .models import Audit, Order, Payment, Ticket, User, now
-from .ui.base import home
+from .ui.base import View, home, rub
 from .ui.management import manage
 from .ui.start_links import greeting, manage_links
 from .ui.texts import INVALID, MENU, STALE, TEXT_ONLY
@@ -14,6 +14,8 @@ def target(screen, message, callback):
     if callback:
         # Notification buttons survive later navigation. Admin access is
         # checked below before resolving the requested record.
+        if callback.startswith("resume:") and callback[7:].isdecimal():
+            return ["xresume", int(callback[7:])], None
         if callback.startswith("tonpay:") and callback[7:].isdecimal():
             return ["apayment", int(callback[7:])], None
         if callback.startswith("ticket:"):
@@ -31,7 +33,7 @@ def target(screen, message, callback):
     if message in MENU:
         return [MENU[message]], None
     command = message.partition(" ")[0].split("@")[0]
-    if command in ("/start", "/admin"):
+    if command in ("/start", "/admin", "/menu"):
         return [command[1:]], None
     if screen.get("input"):
         return screen["input"], message
@@ -97,7 +99,12 @@ def interact(
     ) != max(db[Audit], default=0):
         return None, STALE
     try:
-        if key in ("start", "home"):
+        if key == "menu":
+            v = View(
+                text=f"Ваш баланс: <b>{rub(u.total)}</b>\nВыберите раздел в меню ниже.",
+                reply=True,
+            )
+        elif key in ("start", "home"):
             special = greeting(db, message) if key == "start" else None
             v = special or home(db, u, display_name or name)
         elif key.startswith("alink"):

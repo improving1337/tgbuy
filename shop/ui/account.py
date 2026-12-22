@@ -144,6 +144,7 @@ def account(db, u, key, args, text, bot):
                 b(tr("История операций"), "ops", icon="history"),
             )
             .btn(tr("Обновить профиль"), "profile", icon="refresh")
+            .btn("В меню", "home", icon="home")
         )
     if key == "discount":
         v.block(
@@ -161,25 +162,33 @@ def account(db, u, key, args, text, bot):
         )
     if key == "refs":
         link = f"https://t.me/{bot}?start=ref_{u.id}"
-        v.block(tr("Реферальная программа")).note(
-            tr("Получайте процент от каждого пополнения приглашённых пользователей.")
+        v.note("💸 <b>Приглашайте друзей</b>")
+        v.note(f"Получайте <b>{pct(ref[2])}</b> от каждого пополнения ваших друзей.")
+        available = sum(balances(c, u).values())
+        v.note(
+            f"👥 Приглашено: <b>{invites(db, u)[0]}</b>\n"
+            f"💰 Заработано: <b>{rub(earned(db, u))}</b>\n"
+            f"💳 Доступно к выводу: <b>{rub(available)}</b>"
         )
-        referral_stats(v, db, u).block(tr("Ваша реферальная ссылка")).note(link)
-
+        v.note(f"🔗 Ваша ссылка\n<code>{e(link)}</code>")
         return (
             v.btn(
-                tr("Поделиться ссылкой"),
+                "📤 Поделиться ссылкой",
                 "url",
                 "https://t.me/share/url?url=" + quote(link, safe=""),
-                icon="group",
+                icon="symbol",
             )
-            .btn(tr("Реферальные уровни"), "levels", icon="group")
-            .btn(tr("История начислений"), "ops", "reward", icon="history")
-            .btn(tr("Вывести средства"), "withdraw", icon="withdraw")
-            .back("profile")
+            .btn("💳 Вывести деньги", "withdraw", icon="symbol")
+            .btn("📊 Статистика и уровни", "levels", icon="symbol")
+            .row(b("Профиль", "profile", icon="user"), b("В меню", "home", icon="home"))
         )
     if key == "levels":
-        return levels(v, c["refs"]).back("refs")
+        referral_stats(v, db, u)
+        return (
+            levels(v, c["refs"])
+            .btn(tr("История начислений"), "ops", "reward", icon="history")
+            .back("refs")
+        )
     if key == "ops":
         return operations(db, u, *args)
     if key == "opfilter":

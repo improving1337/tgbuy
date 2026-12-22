@@ -1,8 +1,9 @@
 from dataclasses import dataclass, field
 from html import escape
 
-from ..catalog import page
+from ..catalog import catalog, page
 from ..icons import GLYPHS, SYMBOL, section
+from ..loyalty import percent, tier
 from .locale_ru import tr
 
 
@@ -45,6 +46,7 @@ class View:
     reply: bool = False
     plain_emoji: bool = False
     request: list | None = None
+    checkout_id: int | None = None
 
     def block(self, title="", **fields):
         lines = []
@@ -109,15 +111,28 @@ class View:
 
 
 def home(db, user, display_name):
-    return (
-        View(reply=True)
-        .note(tr("👋 <b>{0} — цифровой маркет</b>", e(db.cfg["title"])))
-        .note(
-            tr(
-                "Рады видеть вас, {0}!\n├ Баланс: <b>{1}</b>\n└ Статус: Покупатель",
-                e(display_name),
-                rub(user.total),
-            )
+    items, _ = catalog(db, {})
+    heading = f"⚡ <b>{e(db.cfg['title'])} · Аккаунты"
+    if items:
+        heading += " от " + rub(min(p.price for p in items))
+    v = View(text=heading + "</b>")
+    intro = (
+        e(db.cfg["welcome"])
+        if items
+        else "Сейчас нет аккаунтов в наличии. Загляни чуть позже."
+    )
+    v.note(f"{e(display_name)}, привет! 👋\n{intro}")
+    rate = tier(db, user, True)[0][2]
+    if rate:
+        v.note("💸 <b>Хочешь заработать на следующий аккаунт?</b>")
+        v.note(
+            f"Пригласи друга по своей ссылке и получай <b>{pct(rate)}</b> с каждого его пополнения."
         )
-        .note(e(db.cfg["welcome"]))
+        v.note(
+            f"Друг пополнил баланс на 1 000 ₽ → <b>+{rub(percent(1000, rate))} тебе</b>"
+        )
+    return (
+        v.btn("🛒 Посмотреть список товаров", "catalog", icon="symbol")
+        .btn("🚀 Наши сервисы", "services", 0, icon="symbol")
+        .btn("💸 Реферальная система", "refs", icon="symbol")
     )

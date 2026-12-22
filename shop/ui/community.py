@@ -89,7 +89,7 @@ def support_notice(t, buyer):
 
 def community(db, u, key, args, text):
     v = View()
-    if key == "projects":
+    if key in ("services", "projects"):
         return projects(db, key, args)
     if key in ("info", "news"):
         v.block(tr("Информация")).note(
@@ -102,8 +102,10 @@ def community(db, u, key, args, text):
         v.row(*links[:2]).row(*links[2:4]).row(links[4]).row(links[5])
         v.btn(tr("Наши проекты"), "projects", 0, icon="group")
         news = db.cfg.get("news") or DEFAULTS["news"]
-        return v.btn(tr("Канал с новостями"), "url", news, icon="news").btn(
-            tr("Связаться с поддержкой"), "help", icon="support"
+        return (
+            v.btn(tr("Канал с новостями"), "url", news, icon="news")
+            .btn(tr("Связаться с поддержкой"), "help", icon="support")
+            .back("home")
         )
     if key == "page":
         return v.block(PAGES[args[0]][0]).note(e(db.cfg[args[0]])).back("info")

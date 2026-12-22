@@ -55,15 +55,7 @@ async def send_order(msg, uid, oid):
                 await send_files(msg, uid, oid, [item["file_id"] for item in batch])
         return True
     except TelegramAPIError:
-        await notice(
-            msg.bot,
-            uid,
-            "⚠️ "
-            + tr(
-                "Не удалось отправить весь заказ #{0}. Откройте «История покупок» → «Получить товар» или напишите в поддержку. Повторная выдача бесплатна.",
-                oid,
-            ),
-        )
+        return False
 
 
 async def send_files(msg, uid, oid, files):
@@ -238,8 +230,23 @@ async def handle(
             )
             return
         if kind == "documents":
-            await show_panel(msg, user.id, screen, icons, active)
-            if await send_order(msg, user.id, identifier) and action:
+            if cb:
+                with suppress(TelegramAPIError):
+                    await msg.edit_reply_markup(reply_markup=None)
+            sent = await send_order(msg, user.id, identifier)
+            delivery = (
+                "Товар отправлен в этот чат."
+                if sent
+                else "Не удалось отправить весь заказ. Повторите получение бесплатно или обратитесь в поддержку."
+            )
+            await show_panel(
+                msg,
+                user.id,
+                {**screen, "text": screen["text"] + "\n\n" + delivery},
+                icons,
+                0,
+            )
+            if sent and action:
                 await notice(msg.bot, user.id, formatted(action))
             return
         if kind == "rate":
@@ -262,13 +269,15 @@ async def handle(
             if buyer.screen.get("token") != screen["token"] or buyer.blocked:
                 return
             if kind == "rate":
-                view = preview(db, buyer, identifier, action, rate)
+                view = preview(
+                    db, buyer, identifier, action, rate, screen.get("checkout_id")
+                )
             elif kind == "payout":
                 view = payout_detail(
                     db, buyer, identifier, buyer.id in settings.admin_ids, not success
                 )
             else:
-                view = detail(db, buyer, identifier, not success)
+                view = detail(db, buyer, identifier, not success, follow=True)
             buyer.screen = screen = {**asdict(view), "token": token_hex(8)}
     await show_panel(msg, user.id, screen, icons, active)
 

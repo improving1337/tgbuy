@@ -57,6 +57,18 @@ for label, key in zip(MENU, MENU_ICONS):
     MENU_LABELS[fallback["text"]] = label
 
 
+def resume_keyboard(invoice_id):
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🛒 Вернуться к покупке", callback_data=f"resume:{invoice_id}"
+                )
+            ]
+        ]
+    )
+
+
 def payout_keyboard(pid, icons, premium):
     options = button(
         tr("Открыть заявку"), "withdraw", ["apayment", pid], icons, premium

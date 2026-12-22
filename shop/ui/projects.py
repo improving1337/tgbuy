@@ -28,7 +28,9 @@ def projects(db, key, args, text=None):
     rows = db.cfg.get("projects", [])
     v = View(text=tr("🚀 <b>Наши проекты</b>"))
     root = ["aprojects", 0]
-    if key in ("projects", "aprojects"):
+    if key in ("projects", "services", "aprojects"):
+        if key == "services":
+            v.text = "🚀 <b>Наши сервисы</b>"
         admin = key == "aprojects"
         if admin:
             v.btn(tr("Добавить проект"), "aprojectname", None, icon="plus")
@@ -51,7 +53,12 @@ def projects(db, key, args, text=None):
                 for row in rows:
                     show(row)
         else:
-            v.note(tr("Проектов пока нет."))
+            if key != "services":
+                v.note(tr("Проектов пока нет."))
+        if key == "services":
+            v.btn("Профиль", "profile", icon="user")
+            v.btn("Помощь", "help", icon="support")
+            return v.btn("Информация", "info", icon="info").back("home")
         return v.back("ainfo" if admin else "info")
 
     pid = args[0]

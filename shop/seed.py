@@ -67,6 +67,8 @@ def initialize(db):
             "title": DEFAULTS["title"],
             "welcome": DEFAULTS["welcome"],
         }
+    if db.cfg.get("welcome") == "Выберите категорию товаров":
+        config.values = {**db.cfg, "welcome": DEFAULTS["welcome"]}
     # The old wallet contained only simulated RUB. Keep its exact snapshot
     # and every original order/entry, but never let test rewards fund payouts.
     if "wallet_version" not in db.cfg:
@@ -107,7 +109,9 @@ def initialize(db):
             "Для тестовой и основной сети используйте разные базы данных. Проверьте DATABASE_URL и XROCKET_TESTNET."
         )
     if (
-        settings.xrocket_token or settings.banka_api_key or settings.wallet_address
+        settings.xrocket_token
+        or settings.banka_api_key
+        or settings.wallet_address
         or cryptobot.enabled()
     ) and "wallet_testnet" not in db.cfg:
         config.values = {**db.cfg, "wallet_testnet": settings.xrocket_testnet}

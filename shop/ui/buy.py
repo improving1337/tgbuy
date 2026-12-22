@@ -1,7 +1,7 @@
 from ..catalog import catalog, page, units
 from ..loyalty import completed, spent, tier
 from ..models import Order, Product, Unit
-from ..orders import checkout_funds, complete, draft
+from ..orders import check, complete, draft, quote
 from .base import View, b, date, e, number, on, pct, rub
 from .locale_ru import tr
 from .texts import SORT, STATUS
@@ -24,7 +24,11 @@ def receipt(v, o):
 
 
 def history(db, u, i, admin=False):
-    orders = [o for o in reversed(list(db.all(Order))) if o.uid == u.id]
+    orders = [
+        o
+        for o in reversed(list(db.all(Order)))
+        if o.uid == u.id and (admin or o.status in ("done", "refunded"))
+    ]
     done = completed(db, u)
     v = View().block(
         tr("История покупок"),
@@ -49,38 +53,79 @@ def history(db, u, i, admin=False):
     )
 
 
+def checkout(db, u, o, i):
+    v = View(text="🛒 <b>Оформление покупки</b>")
+    v.note(f"📦 {e(o.name)}" + (f" × {o.qty}" if o.qty > 1 else ""))
+    if o.status not in ("pending", "short"):
+        reason = (
+            "Товара не хватает в наличии."
+            if o.status == "sold"
+            else "Условия заказа изменились."
+        )
+        return v.note(reason + " Деньги не списаны.").back("catalog", i)
+    if o.discount:
+        v.note(f"Скидка: {rub(o.discount)}")
+    v.note(f"Стоимость: <b>{rub(o.amount)}</b>\nВаш баланс: <b>{rub(u.total)}</b>")
+    if o.status == "short":
+        missing = o.amount - u.total
+        v.note(f"Не хватает <b>{rub(missing)}</b>")
+        n = min(max(missing, db.cfg["low"]), db.cfg["high"])
+        if n != missing:
+            limit = "Минимум" if n > missing else "Максимум за один раз"
+            v.note(f"{limit} для пополнения — {rub(n)}.")
+        v.btn(f"💳 Пополнить на {rub(n)}", "deposit", o.id, icon="symbol")
+    else:
+        v.btn(
+            f"Подтвердить покупку за {rub(o.amount)}",
+            "confirm",
+            o.id,
+            i,
+            icon="confirm",
+        )
+    return v.btn("← Назад", "card", o.pid, i, icon="symbol")
+
+
+def resume(db, u, oid):
+    o = db[Order].get(oid)
+    if not o or o.uid != u.id or o.status != "short":
+        raise ValueError
+    p = db[Product][o.pid]
+    for field, value in quote(db, u, p, o.qty).items():
+        setattr(o, field, value)
+    o.status = check(db, u, p, o)
+    return checkout(db, u, o, 0)
+
+
 def buy(db, u, key, args, text):
     f = u.filters
     v = View()
     if key == "catalog":
         items, stock = catalog(db, f)
         i = page(items, args[0] if args else 0)[1]
-        v.block(
-            tr("Каталог товаров"),
-            Доступно_позиций=len(items),
-            Всего_товаров=sum(stock[p.id] for p in items),
-            Сортировка=SORT[f.get("sort", 0)],
-        )
-        if not any(p.status == "visible" for p in db.all(Product)):
-            return v.note(tr("Каталог пока пуст.")).row(
-                b(tr("Назад"), "catalog", 0, icon="back"),
-                b(tr("Обновить"), "catalog", 0, icon="refresh"),
-                b(tr("Вперёд"), "catalog", 0, icon="forward"),
-            )
-        v.btn(tr("Настройки отображения"), "filters", icon="settings")
+        v.note("🛍 <b>Каталог товаров</b>")
         if not items:
-            v.note(tr("Измените фильтры или загляните позже."))
-        return v.paginate(
-            items,
-            i,
-            ["catalog"],
-            lambda p: v.btn(
-                tr("({0} шт.) {1} — {2}", stock[p.id], p.name, rub(p.price)),
-                "card",
-                p.id,
-                i,
-                icon="product_row",
-            ),
+            v.note(
+                "Измените фильтры или загляните позже."
+                if f
+                else "Сейчас нет товаров в наличии."
+            )
+
+        def product_row(p):
+            suffix = rub(p.price) if stock[p.id] else "Нет в наличии"
+            v.btn(f"{p.name} — {suffix}", "card", p.id, i, icon="product_row")
+
+        if len(items) > 10:
+            v.paginate(items, i, ["catalog"], product_row)
+        else:
+            for product in items:
+                product_row(product)
+        v.btn("Фильтры", "filters", icon="search")
+        v.row(
+            b("Профиль", "profile", icon="user"),
+            b("Мои покупки", "history", 0, icon="history"),
+        )
+        return v.row(
+            b("В меню", "home", icon="home"), b("Помощь", "help", icon="support")
         )
     if key == "filter":
         k, val = args
@@ -174,19 +219,21 @@ def buy(db, u, key, args, text):
             old = tier(db, u)[0]
             pending = o.status == "pending"
             complete(db, u, o)
-            if pending and o.status == "done":
-                v.request = ["documents", o.id, db[Product][o.pid].after_purchase]
+            if not pending or o.status != "done":
+                return checkout(db, u, o, i)
+            v.request = ["documents", o.id, db[Product][o.pid].after_purchase]
+            v.note("✅ <b>Покупка успешна!</b>")
+            qty = f" × {o.qty}" if o.qty > 1 else ""
+            v.note(
+                f"📦 {e(o.name)}{qty}\n💵 Оплачено: <b>{rub(o.amount)}</b>\n🧾 Заказ #{o.id}"
+            )
             new = tier(db, u)[0]
-            receipt(v, o)
             if new[1] > old[1]:
-                v.block(
-                    tr("Ваш уровень повышен!"),
-                    Уровень=old[0] + " → " + new[0],
-                    Предыдущая_скидка=pct(old[2]),
-                    Новая_скидка=pct(new[2]),
-                )
-            return v.btn(tr("История покупок"), "history", icon="history").back(
-                "catalog", i
+                v.note(f"Ваша скидка выросла до {pct(new[2])}!")
+            return (
+                v.btn("📦 Получить повторно", "download", o.id, 0, icon="symbol")
+                .btn("🆘 Проблема с заказом", "compose", 0, o.id, icon="symbol")
+                .btn("🛍 Продолжить покупки", "catalog", i, icon="symbol")
             )
         if o.status == "pending":
             o.status = "cancel"
@@ -199,26 +246,22 @@ def buy(db, u, key, args, text):
     if p.status != "visible":
         return v.block(tr("Товар больше не доступен")).back("catalog", i)
     if key == "card":
-        sold = sum(o.qty for o in completed(db) if o.pid == p.id)
-        v.block(
-            p.name,
-            Цена=rub(p.price),
-            В_наличии=tr("{0} шт.", n),
-            Формат=p.format,
-            Продано=tr("{0} шт.", sold),
-        )
+        v.note(f"📦 <b>{e(p.name)}</b>")
         if p.description:
-            v.block(tr("Описание")).note(e(p.description))
+            v.note(e(p.description))
+        price = quote(db, u, p, 1)["amount"]
+        v.note(f"💵 Цена: <b>{rub(price)}</b>\n📦 В наличии: {n} шт.")
         if n:
-            v.btn(tr("Купить товар"), "quantity", pid, i, icon="cart")
-        else:
-            v.note(STATUS["sold"])
-        return v.btn(tr("Назад в каталог"), "catalog", i, icon="back")
+            v.text += "\n⚡ Мгновенная выдача после оплаты"
+            v.btn(f"🛒 Купить за {rub(price)}", "quantity", pid, i, 1, icon="symbol")
+        if n > 1:
+            v.btn("📦 Купить несколько", "quantity", pid, i, icon="symbol")
+        return v.btn("← В каталог", "catalog", i, icon="symbol")
     if not rest and text is None:
         v.block(
             tr("Оформление заказа"),
             Товар=p.name,
-            Цена_за_единицу=rub(p.price),
+            Цена_до_скидок=rub(p.price),
             Доступно=tr("{0} шт.", n),
         )
         if not n:
@@ -234,25 +277,12 @@ def buy(db, u, key, args, text):
             ["card", pid, i],
             ["catalog", i],
         )
-    o = draft(db, u, p, number(rest[0] if rest else text))
-    if o.status != "pending":
-        receipt(v, o)
-        if o.status == "short":
-            v.btn(tr("Пополнить баланс"), "deposit", icon="wallet")
-    else:
-        v.block(
-            tr("Подтверждение заказа"),
-            Товар=p.name,
-            Количество=o.qty,
-            Стоимость=rub(o.qty * p.price),
-            Скидка=f"{o.label} · {rub(o.discount)}",
-            Итоговая_стоимость=rub(o.amount),
-        ).block(
-            tr("Баланс"),
-            Доступно=rub(checkout_funds(db, u)),
-            После_покупки=rub(checkout_funds(db, u) - o.amount),
+    qty = number(rest[0] if rest else text)
+    if qty > n:
+        if not n:
+            return v.note("Товар закончился.").back("catalog", i)
+        v.input = ["quantity", pid, i]
+        return v.note(f"В наличии {n} шт. Введите количество от 1 до {n}.").back(
+            "card", pid, i
         )
-        v.btn(tr("Подтвердить покупку"), "confirm", o.id, i, icon="confirm")
-    return v.btn(tr("Изменить количество"), "change", o.id, i, icon="back").btn(
-        tr("Отменить"), "cancelorder", o.id, i, icon="cancel"
-    )
+    return checkout(db, u, draft(db, u, p, qty), i)

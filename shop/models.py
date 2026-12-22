@@ -205,3 +205,4 @@ class RocketInvoice(Record):
     method: Mapped[str] = col(default="xrocket")
     remind_at: Mapped[datetime | None] = col(default=None)
     bank_error: Mapped[str | None] = col(default=None)
+    checkout_id: Mapped[int | None] = col(default=None)

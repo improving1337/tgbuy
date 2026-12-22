@@ -11,6 +11,7 @@ from sqlalchemy import select
 from . import banka, channels, cryptobot, db, ton
 from .config import settings
 from .finance import converted, credit_ref, from_usdt, log, quote, release
+from .keyboards import resume_keyboard
 from .loyalty import percent, tier
 from .models import Config, Payment, RocketInvoice, User, now
 from .panels import notice
@@ -227,6 +228,9 @@ async def synchronize(identifier, uid, action, bot=None, manual=False):
                     rub(credited),
                     identifier,
                 ),
+                markup=(lambda _: resume_keyboard(identifier))
+                if row.checkout_id
+                else None,
             )
         except TelegramAPIError:
             logging.getLogger(__name__).warning(
