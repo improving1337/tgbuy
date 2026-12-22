@@ -102,7 +102,12 @@ def buy(db, u, key, args, text):
     if key == "catalog":
         items, stock = catalog(db, f)
         i = page(items, args[0] if args else 0)[1]
-        v.note("🛍 <b>Каталог товаров</b>")
+        v.block(
+            tr("Каталог товаров"),
+            Доступно_позиций=len(items),
+            Всего_товаров=sum(stock[p.id] for p in items),
+            Сортировка=SORT[f.get("sort", 0)],
+        )
         if not items:
             v.note(
                 "Измените фильтры или загляните позже."
@@ -111,8 +116,8 @@ def buy(db, u, key, args, text):
             )
 
         def product_row(p):
-            suffix = rub(p.price) if stock[p.id] else "Нет в наличии"
-            v.btn(f"{p.name} — {suffix}", "card", p.id, i, icon="product_row")
+            label = tr("({0} шт.) {1} — {2}", stock[p.id], p.name, rub(p.price))
+            v.btn(label, "card", p.id, i, icon="product_row")
 
         if len(items) > 10:
             v.paginate(items, i, ["catalog"], product_row)

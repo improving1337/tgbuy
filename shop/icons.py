@@ -248,10 +248,9 @@ def button(label, key, route, overrides, premium):
         )
     if key == "product_row":
         # Product names and external links are data, not UI commands.
-        key = "product" if route[0] == "card" else "link"
-        if not premium:
+        if route[0] == "card" or not premium:
             return dict(text=label)
-        return dict(text=label, icon_custom_emoji_id=icon_id(key, overrides))
+        return dict(text=label, icon_custom_emoji_id=icon_id("link", overrides))
 
     glyph = next((x for x in BUTTON_PREFIXES if label.startswith(x)), None)
     clean = label[len(glyph) :].lstrip() if glyph else label

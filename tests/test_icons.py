@@ -65,6 +65,34 @@ class IconTests(TestCase):
             self.assertEqual(MENU_LABELS[button.text], label)
             self.assertIsNone(button.icon_custom_emoji_id)
 
+    def test_catalog_stock_summary_and_plain_product_buttons(self):
+        db = Store()
+        initialize(db)
+        u = db.add(User, id=1, name="Test", filters={"stock": False, "sort": 1})
+        for name, price in [("A & B — Pro", 350), ("Basic", 1200)]:
+            db.add(Product, name=name, price=price, license="", description="")
+        for _ in range(3):
+            db.add(Unit, pid=1, archive={"text": "demo"})
+        db.add(Unit, pid=1, archive={"text": "old"}, retired=True)
+        v = buy(db, u, "catalog", [], None)
+        self.assertIn("Доступно позиций: <b>2</b>", v.text)
+        self.assertIn("Всего товаров: <b>3</b>", v.text)
+        self.assertIn("Сортировка: <b>", v.text)
+        self.assertIn("<tg-emoji ", render(v.text))
+        for premium in (True, False):
+            rows = inline_keyboard(screen(v), {}, premium).inline_keyboard
+            self.assertEqual(rows[0][0].text, "(3 шт.) A & B — Pro — 350 ₽")
+            self.assertEqual(rows[1][0].text, "(0 шт.) Basic — 1 200 ₽")
+            for row in rows[:2]:
+                self.assertIsNone(row[0].icon_custom_emoji_id)
+            for row in rows[2:]:
+                for btn in row:
+                    self.assertEqual(bool(btn.icon_custom_emoji_id), premium)
+        u.filters = {"min": 400}
+        empty = buy(db, u, "catalog", [], None)
+        self.assertIn("Всего товаров: <b>0</b>", empty.text)
+        self.assertIn("Доступно позиций: <b>0</b>", empty.text)
+
     def test_buyer_and_admin_keyboards(self):
         db = Store()
         initialize(db)
@@ -77,7 +105,6 @@ class IconTests(TestCase):
                 home(db, u, "Test"),
                 greeting(db, "/start message1"),
                 account(db, u, "refs", [], None, "testbot"),
-                buy(db, u, "catalog", [], None),
                 buy(db, u, "card", [p.id, 0], None),
                 buy(db, u, "quantity", [p.id, 0, 1], None),
                 deposits(db, u, "deposit", [], None),
