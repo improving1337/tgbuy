@@ -100,7 +100,7 @@ def community(db, u, key, args, text):
             for k, (label, _) in PAGES.items()
         ]
         v.row(*links[:2]).row(*links[2:4]).row(links[4]).row(links[5])
-        v.btn(tr("Наши проекты"), "projects", 0, icon="group")
+        v.btn(tr("Наши проекты"), "projects", 0, icon="services")
         news = db.cfg.get("news") or DEFAULTS["news"]
         return (
             v.btn(tr("Канал с новостями"), "url", news, icon="news")

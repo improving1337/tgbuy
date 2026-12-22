@@ -78,9 +78,9 @@ def systems(db, user, key, args, text):
                 m,
                 icon="enabled" if active else "disabled",
             ),
-            b("⬆️", "asysmove", m, -1, icon="symbol"),
-            b("⬇️", "asysmove", m, 1, icon="symbol"),
-            b("✏️", "asysfee", m, icon="symbol"),
+            b("Выше", "asysmove", m, -1, icon="up"),
+            b("Ниже", "asysmove", m, 1, icon="down"),
+            b("%", "asysfee", m, icon="edit"),
         )
     missing = [
         METHOD[m]

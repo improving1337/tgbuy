@@ -73,7 +73,7 @@ def checkout(db, u, o, i):
         if n != missing:
             limit = "Минимум" if n > missing else "Максимум за один раз"
             v.note(f"{limit} для пополнения — {rub(n)}.")
-        v.btn(f"💳 Пополнить на {rub(n)}", "deposit", o.id, icon="symbol")
+        v.btn(f"💳 Пополнить на {rub(n)}", "deposit", o.id, icon="wallet")
     else:
         v.btn(
             f"Подтвердить покупку за {rub(o.amount)}",
@@ -82,7 +82,7 @@ def checkout(db, u, o, i):
             i,
             icon="confirm",
         )
-    return v.btn("← Назад", "card", o.pid, i, icon="symbol")
+    return v.btn("← Назад", "card", o.pid, i, icon="back")
 
 
 def resume(db, u, oid):
@@ -119,7 +119,7 @@ def buy(db, u, key, args, text):
         else:
             for product in items:
                 product_row(product)
-        v.btn("Фильтры", "filters", icon="search")
+        v.btn("Фильтры", "filters", icon="filters")
         v.row(
             b("Профиль", "profile", icon="user"),
             b("Мои покупки", "history", 0, icon="history"),
@@ -207,7 +207,7 @@ def buy(db, u, key, args, text):
             if o.status == "done" and any(
                 x.delivery == o.id and x.archive for x in db.all(Unit)
             ):
-                v.btn(tr("Получить товар"), "download", o.id, i, icon="item")
+                v.btn(tr("Получить товар"), "download", o.id, i, icon="download")
                 if key == "download":
                     v.request = ["documents", o.id, None]
             return (
@@ -231,9 +231,9 @@ def buy(db, u, key, args, text):
             if new[1] > old[1]:
                 v.note(f"Ваша скидка выросла до {pct(new[2])}!")
             return (
-                v.btn("📦 Получить повторно", "download", o.id, 0, icon="symbol")
-                .btn("🆘 Проблема с заказом", "compose", 0, o.id, icon="symbol")
-                .btn("🛍 Продолжить покупки", "catalog", i, icon="symbol")
+                v.btn("📦 Получить повторно", "download", o.id, 0, icon="download")
+                .btn("🆘 Проблема с заказом", "compose", 0, o.id, icon="support")
+                .btn("🛍 Продолжить покупки", "catalog", i, icon="cart")
             )
         if o.status == "pending":
             o.status = "cancel"
@@ -253,10 +253,10 @@ def buy(db, u, key, args, text):
         v.note(f"💵 Цена: <b>{rub(price)}</b>\n📦 В наличии: {n} шт.")
         if n:
             v.text += "\n⚡ Мгновенная выдача после оплаты"
-            v.btn(f"🛒 Купить за {rub(price)}", "quantity", pid, i, 1, icon="symbol")
+            v.btn(f"🛒 Купить за {rub(price)}", "quantity", pid, i, 1, icon="buy")
         if n > 1:
-            v.btn("📦 Купить несколько", "quantity", pid, i, icon="symbol")
-        return v.btn("← В каталог", "catalog", i, icon="symbol")
+            v.btn("📦 Купить несколько", "quantity", pid, i, icon="product")
+        return v.btn("← В каталог", "catalog", i, icon="back")
     if not rest and text is None:
         v.block(
             tr("Оформление заказа"),
@@ -270,7 +270,12 @@ def buy(db, u, key, args, text):
         width = 3 if len(options) == 5 else 4
         for start in range(0, len(options), width):
             group = options[start : start + width]
-            v.row(*(b(tr("{0} шт.", x), "quantity", pid, i, x) for x in group))
+            v.row(
+                *(
+                    b(tr("{0} шт.", x), "quantity", pid, i, x, icon="product")
+                    for x in group
+                )
+            )
         return v.ask(
             tr("Введите количество или выберите вариант."),
             ["quantity", pid, i],
@@ -280,9 +285,9 @@ def buy(db, u, key, args, text):
     qty = number(rest[0] if rest else text)
     if qty > n:
         if not n:
-            return v.note("Товар закончился.").back("catalog", i)
+            return v.note("⚠️ Товар закончился.").back("catalog", i)
         v.input = ["quantity", pid, i]
-        return v.note(f"В наличии {n} шт. Введите количество от 1 до {n}.").back(
+        return v.note(f"⚠️ В наличии {n} шт. Введите количество от 1 до {n}.").back(
             "card", pid, i
         )
     return checkout(db, u, draft(db, u, p, qty), i)

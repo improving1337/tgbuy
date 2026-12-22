@@ -52,17 +52,26 @@ def inline_keyboard(screen, icons, premium=True):
 MENU_LABELS = {label: label for label in MENU}
 # Accept the previous fallback keyboard until Telegram receives /start.
 MENU_LABELS["🎁 " + next(iter(MENU))] = next(iter(MENU))
+for label, glyph in zip(MENU, ("📋", "🏠", "📢", "ℹ️", "❓")):
+    MENU_LABELS[f"{glyph} {label}"] = label
 for label, key in zip(MENU, MENU_ICONS):
     fallback = button(label, key, [MENU[label]], {}, False)
     MENU_LABELS[fallback["text"]] = label
 
 
-def resume_keyboard(invoice_id):
+def resume_keyboard(invoice_id, icons, premium):
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text="🛒 Вернуться к покупке", callback_data=f"resume:{invoice_id}"
+                    **button(
+                        "Вернуться к покупке",
+                        "buy",
+                        ["xresume", invoice_id],
+                        icons,
+                        premium,
+                    ),
+                    callback_data=f"resume:{invoice_id}",
                 )
             ]
         ]

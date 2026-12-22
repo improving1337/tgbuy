@@ -760,7 +760,7 @@ def manage(db, u, key, args, text):
         info = key == "ainfo"
         v.block(tr("Информация") if info else tr("Настройки"))
         if info:
-            v.btn(tr("Наши проекты"), "aprojects", 0, icon="group")
+            v.btn(tr("Наши проекты"), "aprojects", 0, icon="services")
         else:
             v.btn(tr("Платёжные системы"), "asystems", icon="wallet")
             v.btn(tr("Стартовые сообщения"), "alinks", 0, icon="edit")

@@ -26,11 +26,11 @@ def project_url(text):
 
 def projects(db, key, args, text=None):
     rows = db.cfg.get("projects", [])
-    v = View(text=tr("🚀 <b>Наши проекты</b>"))
+    v = View(text=tr("🛠️ <b>Наши проекты</b>"))
     root = ["aprojects", 0]
     if key in ("projects", "services", "aprojects"):
         if key == "services":
-            v.text = "🚀 <b>Наши сервисы</b>"
+            v.text = "🛠️ <b>Наши сервисы</b>"
         admin = key == "aprojects"
         if admin:
             v.btn(tr("Добавить проект"), "aprojectname", None, icon="plus")

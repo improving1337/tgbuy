@@ -44,7 +44,6 @@ class View:
     rows: list = field(default_factory=list)
     input: list | None = None
     reply: bool = False
-    plain_emoji: bool = False
     request: list | None = None
     checkout_id: int | None = None
 
@@ -132,7 +131,7 @@ def home(db, user, display_name):
             f"Друг пополнил баланс на 1 000 ₽ → <b>+{rub(percent(1000, rate))} тебе</b>"
         )
     return (
-        v.btn("🛒 Посмотреть список товаров", "catalog", icon="symbol")
-        .btn("🚀 Наши сервисы", "services", 0, icon="symbol")
-        .btn("💸 Реферальная система", "refs", icon="symbol")
+        v.btn("🛒 Посмотреть список товаров", "catalog", icon="cart")
+        .btn("🚀 Наши сервисы", "services", 0, icon="services")
+        .btn("💸 Реферальная система", "refs", icon="group")
     )

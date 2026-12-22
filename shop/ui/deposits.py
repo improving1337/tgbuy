@@ -45,7 +45,7 @@ def bank_total(cents):
 
 def reminder(bill):
     if bill.method == "ton":
-        return tr(
+        return "⏳ " + tr(
             "Срок счёта TON (GRAM) истёк.\n\nСумма: <b>{0}</b>\nЕсли вы отправили перевод, проверьте историю счетов или напишите в поддержку. Не платите повторно.",
             rub(bill.rubles),
         )
@@ -117,8 +117,8 @@ def active_invoice(item, failed):
     if failed:
         v.note("Не удалось проверить статус. Если уже оплатили, не платите повторно.")
     else:
-        v.btn(f"💳 Оплатить {charge}", "url", item.link, icon="symbol")
-    v.btn("🔄 Проверить оплату", "xcheck", item.id, icon="symbol")
+        v.btn(f"💳 Оплатить {charge}", "url", item.link, icon="pay")
+    v.btn("🔄 Проверить оплату", "xcheck", item.id, icon="refresh")
     return invoice_back(v, item)
 
 
@@ -185,9 +185,7 @@ def ton_detail(item, failed):
                 )
             )
             v.note("Баланс пополнится автоматически.")
-            v.btn(
-                f"💳 Оплатить {ton.grams(item.cents)}", "url", item.link, icon="symbol"
-            )
+            v.btn(f"💳 Оплатить {ton.grams(item.cents)}", "url", item.link, icon="pay")
         else:
             v.note(
                 tr(
@@ -214,7 +212,7 @@ def detail(db, u, identifier, failed=False, follow=False):
                 checkout = resume(db, u, order.id)
                 checkout.text = v.text + "\n\n" + checkout.text
                 return checkout
-            v.btn("🛒 Вернуться к покупке", "xresume", item.id, icon="symbol")
+            v.btn("🛒 Вернуться к покупке", "xresume", item.id, icon="buy")
         if not follow:
             paid = (
                 bank_total(item.cents)
@@ -562,7 +560,7 @@ def top_up(db, u, key, args, text):
     oid = args[0] if key == "deposit" and args else args[1] if key == "xfund" else None
     order = db[Order].get(oid)
     if oid is not None and (not order or order.uid != u.id or order.status != "short"):
-        return View(text="Заказ уже закрыт. Проверьте покупки в профиле.").back(
+        return View(text="ℹ️ Заказ уже закрыт. Проверьте покупки в профиле.").back(
             "profile"
         )
     v = View(checkout_id=oid)
@@ -577,7 +575,7 @@ def top_up(db, u, key, args, text):
         if changed or missing <= 0 or check(db, u, product, order) == "sold":
             return resume(db, u, order.id)
     if key == "deposit":
-        v.note("💳 <b>Пополнение баланса</b>")
+        v.note("👛 <b>Пополнение баланса</b>")
         v.note(f"Ваш баланс: <b>{rub(u.total)}</b>")
         if order:
             n = min(max(missing, c["low"]), c["high"])
@@ -591,7 +589,7 @@ def top_up(db, u, key, args, text):
             path = ["xfund", method, oid]
             if order:
                 path.append(n)
-            v.btn(f"{payment_title(method)} · {label}", *path, icon="symbol")
+            v.btn(f"{payment_title(method)} · {label}", *path, icon=method)
         if not methods:
             v.note("Сейчас пополнение недоступно.").btn(
                 "Поддержка", "help", icon="support"
@@ -603,11 +601,11 @@ def top_up(db, u, key, args, text):
     method = "xrocket" if key == "xamount" else args[0]
     back = ["deposit", oid] if order else ["deposit"]
     if not channels.enabled(c, method):
-        return v.note("Этот способ сейчас недоступен. Выберите другой.").back(*back)
+        return v.note("⚠️ Этот способ сейчас недоступен. Выберите другой.").back(*back)
     low = c["low"]
     high = c["high"] if method in ("ton", "xrocket") else channels.limit(c, method)
     if high < low:
-        return v.note("Для этой суммы выберите другой способ оплаты.").back(*back)
+        return v.note("ℹ️ Для этой суммы выберите другой способ оплаты.").back(*back)
     if key == "xamount" and args:
         text = str(args[0])
     elif key == "xbank" and len(args) > 1:
@@ -665,14 +663,14 @@ def top_up(db, u, key, args, text):
     except ValueError:
         return (
             v.note(
-                "Слишком много открытых счетов. Проверьте историю или попробуйте позже."
+                "⚠️ Слишком много открытых счетов. Проверьте историю или попробуйте позже."
             )
             .btn("История счетов", "xhistory", 0)
             .back(*back)
         )
     bill.checkout_id = oid
     v.request = ["invoice", bill.id, "create"]
-    return v.note("Создаём счёт").back(*back)
+    return v.note("⏳ Создаём счёт").back(*back)
 
 
 def deposits(db, u, key, args, text):

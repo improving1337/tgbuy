@@ -101,7 +101,7 @@ def interact(
     try:
         if key == "menu":
             v = View(
-                text=f"Ваш баланс: <b>{rub(u.total)}</b>\nВыберите раздел в меню ниже.",
+                text=f"👛 Ваш баланс: <b>{rub(u.total)}</b>\nВыберите раздел в меню ниже.",
                 reply=True,
             )
         elif key in ("start", "home"):

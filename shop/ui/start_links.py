@@ -14,7 +14,7 @@ def greeting(db, message):
     code = message.partition(" ")[2].strip()
     body = db.cfg["start_links"].get(code)
     if body:
-        return View(text=formatted(body), reply=True, plain_emoji=True)
+        return View(text=formatted(body), reply=True)
 
 
 def valid_code(code):
@@ -61,7 +61,6 @@ def manage_links(db, key, args, text, bot):
     if key == "alink":
         if old is None:
             return v.block(tr("Сообщение удалено")).back(*back)
-        v.plain_emoji = True
         return (
             v.block(tr("Стартовое сообщение"), Код=code)
             .note(url)
@@ -85,7 +84,6 @@ def manage_links(db, key, args, text, bot):
                 ["alink", code, i] if old else ["alinknew"],
                 root,
             )
-        v.plain_emoji = True
         v.block(tr("Предпросмотр")).note(url).note(formatted(text))
         return v.btn(
             tr("Сохранить"),

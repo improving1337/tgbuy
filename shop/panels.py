@@ -18,12 +18,12 @@ async def remember(uid, chat_id, message_id, *, content=False):
             owner.panels = {**owner.panels, key: -message_id if content else message_id}
 
 
-async def notice(bot, uid, text, markup=None, plain=False):
+async def notice(bot, uid, text, markup=None):
     for premium in (True, False):
         try:
             sent = await bot.send_message(
                 uid,
-                text if plain else render(text, premium),
+                render(text, premium),
                 parse_mode="HTML",
                 reply_markup=markup(premium) if markup else None,
             )
@@ -37,8 +37,6 @@ async def notice(bot, uid, text, markup=None, plain=False):
 
 async def show_panel(msg, uid, screen, icons, active):
     def body(premium):
-        if screen.get("plain_emoji"):
-            return screen["text"]
         return render(screen["text"], premium)
 
     bot = msg.bot

@@ -147,7 +147,7 @@ def credit(store, bill, legacy_rate=None):
 async def send_reward(bot, event):
     if bot and event:
         try:
-            await notice(bot, *event, plain=True)
+            await notice(bot, *event)
         except TelegramAPIError:
             logging.warning("Referral notification could not be delivered")
 
@@ -228,7 +228,11 @@ async def synchronize(identifier, uid, action, bot=None, manual=False):
                     rub(credited),
                     identifier,
                 ),
-                markup=(lambda _: resume_keyboard(identifier))
+                markup=(
+                    lambda premium: resume_keyboard(
+                        identifier, store.cfg["icons"], premium
+                    )
+                )
                 if row.checkout_id
                 else None,
             )

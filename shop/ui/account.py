@@ -43,7 +43,7 @@ def operations(db, u, k="all", i=0, admin=False):
         and (k in ("all", x.kind) or (k == "withdraw" and x.kind == "release"))
     ]
     route = ["aops", u.id] if admin else ["ops"]
-    v.btn(tr("Фильтр"), "afilter" if admin else "opfilter", u.id, icon="settings")
+    v.btn(tr("Фильтр"), "afilter" if admin else "opfilter", u.id, icon="filters")
 
     if not admin:
         v.btn(tr("История счетов"), "xhistory", 0, icon="history")
@@ -168,7 +168,7 @@ def account(db, u, key, args, text, bot):
         v.note(
             f"👥 Приглашено: <b>{invites(db, u)[0]}</b>\n"
             f"💰 Заработано: <b>{rub(earned(db, u))}</b>\n"
-            f"💳 Доступно к выводу: <b>{rub(available)}</b>"
+            f"👛 Доступно к выводу: <b>{rub(available)}</b>"
         )
         v.note(f"🔗 Ваша ссылка\n<code>{e(link)}</code>")
         return (
@@ -176,10 +176,10 @@ def account(db, u, key, args, text, bot):
                 "📤 Поделиться ссылкой",
                 "url",
                 "https://t.me/share/url?url=" + quote(link, safe=""),
-                icon="symbol",
+                icon="share",
             )
-            .btn("💳 Вывести деньги", "withdraw", icon="symbol")
-            .btn("📊 Статистика и уровни", "levels", icon="symbol")
+            .btn("💳 Вывести деньги", "withdraw", icon="withdraw")
+            .btn("📊 Статистика и уровни", "levels", icon="stats")
             .row(b("Профиль", "profile", icon="user"), b("В меню", "home", icon="home"))
         )
     if key == "levels":
