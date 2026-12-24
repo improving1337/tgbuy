@@ -1,5 +1,3 @@
-"""Preserve non-sensitive Banka rejection codes."""
-
 import sqlalchemy as sa
 from alembic import op
 

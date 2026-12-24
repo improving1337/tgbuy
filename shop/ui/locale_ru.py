@@ -1,5 +1,3 @@
-"""Natural-language message IDs. Only local templates go through tr()."""
-
 import json
 from pathlib import Path
 

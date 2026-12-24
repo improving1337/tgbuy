@@ -26,9 +26,6 @@ ICONS = dict(
 )
 MENU_ICONS = ["cart", "user", "group", "info", "support"]
 
-# TgAndroidIcons. The character is also Telegram's accessible fallback.
-# Keys are readable Unicode fallbacks. IDs were checked against the artwork,
-# since the pack's own emoji labels can describe a different action.
 PREMIUM = {
     "👋": "5994750571041525522",
     "🏠": "5983399041197675256",
@@ -167,7 +164,6 @@ for glyph in (*PREMIUM, *ALIASES):
     ALIASES[glyph.removesuffix("\ufe0f")] = ALIASES.get(glyph, glyph)
 GLYPHS = sorted(PREMIUM.keys() | ALIASES.keys(), key=len, reverse=True)
 BUTTON_PREFIXES = (*GLYPHS, "←")
-# Skip literal data, existing entities, and composite emoji (skin tones, ZWJ).
 PATTERN = re.compile(
     r"<code\b[^>]*>.*?</code>|<pre\b[^>]*>.*?</pre>|<tg-emoji\b[^>]*>.*?</tg-emoji>|<[^>]+>|"
     r"(?<!\u200d)(?:"
@@ -247,7 +243,6 @@ def button(label, key, route, overrides, premium):
             icon_custom_emoji_id=icon_id(route[1], overrides),
         )
     if key == "product_row":
-        # Product names and external links are data, not UI commands.
         if route[0] == "card" or not premium:
             return dict(text=label)
         return dict(text=label, icon_custom_emoji_id=icon_id("link", overrides))

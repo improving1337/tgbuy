@@ -1,5 +1,3 @@
-"""Remember which purchase prompted a top-up, including across restarts."""
-
 import sqlalchemy as sa
 from alembic import op
 

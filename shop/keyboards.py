@@ -48,9 +48,7 @@ def inline_keyboard(screen, icons, premium=True):
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 
-# Reply buttons send their visible text, including fallback emoji.
 MENU_LABELS = {label: label for label in MENU}
-# Accept the previous fallback keyboard until Telegram receives /start.
 MENU_LABELS["🎁 " + next(iter(MENU))] = next(iter(MENU))
 for label, glyph in zip(MENU, ("📋", "🏠", "📢", "ℹ️", "❓")):
     MENU_LABELS[f"{glyph} {label}"] = label

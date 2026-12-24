@@ -1,5 +1,3 @@
-"""Existing referral balances and requests belong to xRocket."""
-
 import sqlalchemy as sa
 from alembic import op
 

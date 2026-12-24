@@ -1,5 +1,3 @@
-"""Crypto Pay fiat invoices. All local amounts are in kopecks."""
-
 import re
 from decimal import Decimal
 
@@ -60,7 +58,6 @@ def verify(data, bill):
             r"https://t\.me/(?i:CryptoBot)\?start=[a-zA-Z0-9_-]+", link
         ):
             raise GatewayError
-    # Provider IDs share a unique constraint across all payment gateways.
     return RemoteInvoice(f"cryptobot:{identifier}", status, link)
 
 
@@ -75,7 +72,6 @@ async def sync(bill, action="check"):
         return verify(data, bill)
     if action != "check":
         raise GatewayError
-    # After an ambiguous creation timeout, recover by payload without reissuing.
     params = {"count": 100}
     if bill.provider_id:
         params = {"invoice_ids": bill.provider_id.removeprefix("cryptobot:")}

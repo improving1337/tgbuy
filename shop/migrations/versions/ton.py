@@ -1,5 +1,3 @@
-"""Separate TON referral funds and manual payout processing."""
-
 import sqlalchemy as sa
 from alembic import op
 

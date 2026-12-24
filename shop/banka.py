@@ -1,5 +1,3 @@
-"""Banka Bot RUB payments. The merchant includes its fee in the requested amount."""
-
 import asyncio
 import json
 import logging
@@ -26,7 +24,6 @@ class BankResult(RemoteInvoice):
 
 
 def rejection(status, body):
-    # Never persist raw gateway responses, credentials or payer details.
     code = {401: "unauthorized", 403: "payments_closed"}.get(status, "invalid_request")
     try:
         data = json.loads(body)
@@ -50,7 +47,6 @@ def enabled():
 
 
 def requested_kopecks(bill):
-    # Old orders used the net amount; retries must preserve their original payload.
     return bill.rubles * 100 + (bill.fee_kopecks or 0)
 
 
@@ -117,8 +113,6 @@ async def sync(bill, action):
         link = None
         total = None
         if status in ("active", "paid"):
-            # Some tariffs charge the merchant. Missing totals on a later
-            # status response must not overwrite the original quote.
             raw = data.get("amount_total")
             value = (
                 Decimal(str(raw)) * 100
@@ -212,7 +206,6 @@ async def payout(p, submit, allow_retry=True):
             if items == []:
                 if not allow_retry:
                     raise GatewayError
-                # The same reference and idempotency key survive a lost POST.
                 data = await payout_request(p, True)
                 if data is _REJECTED:
                     raise GatewayError

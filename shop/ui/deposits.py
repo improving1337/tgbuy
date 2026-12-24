@@ -556,7 +556,6 @@ def withdrawal(db, u, key, args, text):
 
 def top_up(db, u, key, args, text):
     c = db.cfg
-    # Keep old xamount/xbank buttons usable after the update.
     oid = args[0] if key == "deposit" and args else args[1] if key == "xfund" else None
     order = db[Order].get(oid)
     if oid is not None and (not order or order.uid != u.id or order.status != "short"):

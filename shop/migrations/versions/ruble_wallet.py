@@ -1,5 +1,3 @@
-"""Preserve old simulation data and add RUB settlement metadata."""
-
 import sqlalchemy as sa
 from alembic import op
 

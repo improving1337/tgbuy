@@ -1,5 +1,3 @@
-"""Payment channel and one-shot notification deadline for new invoices."""
-
 import sqlalchemy as sa
 from alembic import op
 

@@ -1,5 +1,3 @@
-"""Last menu per private chat, independent of temporary form state."""
-
 import sqlalchemy as sa
 from alembic import op
 

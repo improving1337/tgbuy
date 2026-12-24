@@ -174,8 +174,6 @@ class Audit(Record):
 
 
 class RocketInvoice(Record):
-    """A one-time invoice, quoted and posted to the wallet in RUB."""
-
     __tablename__ = "rocket_invoices"
     __table_args__ = (
         CheckConstraint("cents > 0", name="positive_invoice"),

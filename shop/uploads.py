@@ -1,5 +1,3 @@
-"""Store Telegram document references or literal text. Never execute products."""
-
 import re
 from pathlib import PurePosixPath
 from zipfile import BadZipFile, ZipFile

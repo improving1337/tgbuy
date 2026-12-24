@@ -1,5 +1,3 @@
-"""Isolated USDT invoice ledger."""
-
 import sqlalchemy as sa
 from alembic import op
 

@@ -1,5 +1,3 @@
-"""Запуск магазина из корня проекта через python main.py."""
-
 import asyncio
 from contextlib import AsyncExitStack, suppress
 

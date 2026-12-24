@@ -1,5 +1,3 @@
-"""Card numbers are encrypted before building any persisted screen."""
-
 import os
 import re
 

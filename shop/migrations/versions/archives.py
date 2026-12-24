@@ -1,5 +1,3 @@
-"""Allow sub-dollar invoices and attach one Telegram document to each unit."""
-
 import sqlalchemy as sa
 from alembic import op
 

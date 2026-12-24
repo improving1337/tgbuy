@@ -1,5 +1,3 @@
-"""Keep daily activity history for period reports."""
-
 import sqlalchemy as sa
 from alembic import op
 

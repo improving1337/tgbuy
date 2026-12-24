@@ -1,5 +1,3 @@
-"""NULL keeps the original provider request for invoices issued before this upgrade."""
-
 import sqlalchemy as sa
 from alembic import op
 

@@ -1,5 +1,3 @@
-"""One ledger posting per verified invoice. Ambiguous payouts stay reserved."""
-
 import asyncio
 import logging
 from datetime import timedelta

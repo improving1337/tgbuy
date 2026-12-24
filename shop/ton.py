@@ -1,5 +1,3 @@
-"""Native TON (GRAM) transfers. No signing keys or outgoing transfers."""
-
 import asyncio
 import base64
 import binascii
@@ -65,7 +63,6 @@ def convert(kopecks, rate):
 
 def unique_amount(store, amount):
     used = {b.cents for b in store.all(RocketInvoice) if b.method == "ton"}
-    # A unique fractional tail identifies a transfer without a comment.
     for _ in range(1000):
         value = amount + secrets.randbelow(9999) + 1
         if value not in used:
@@ -159,7 +156,6 @@ async def transfers(address, start):
             return _recent[3]
         key = settings.toncenter_api_key
         headers = {"X-API-Key": key.get_secret_value()} if key else {}
-        # Share the same time range between invoices issued in the same half hour.
         window = start // 1800 * 1800
         result = []
         wallet = normalize(address)
@@ -184,7 +180,6 @@ async def transfers(address, start):
                 _recent = (address, time.monotonic(), window, result)
                 return result
             await asyncio.sleep(1.1)
-        # Never expire an invoice on an incomplete scan.
         raise GatewayError
 
 

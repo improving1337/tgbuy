@@ -12,8 +12,6 @@ from .user import route
 
 def target(screen, message, callback):
     if callback:
-        # Notification buttons survive later navigation. Admin access is
-        # checked below before resolving the requested record.
         if callback.startswith("resume:") and callback[7:].isdecimal():
             return ["xresume", int(callback[7:])], None
         if callback.startswith("tonpay:") and callback[7:].isdecimal():
@@ -93,7 +91,6 @@ def interact(
         key in ("areason", "aapply") and args[0][0] == "review"
     ):
         return None, STALE
-    # Do not apply an old admin preview after another administrator changed data.
     if key in ("aapply", "asystoggle", "asysfee", "asysmove") and u.screen.get(
         "revision"
     ) != max(db[Audit], default=0):
@@ -115,7 +112,6 @@ def interact(
             v = route(db, u, key, args, text, bot)
     except (ValueError, OverflowError):
         return None, INVALID
-    # Leaving checkout invalidates its quote even through a reply-menu shortcut.
     if key not in ("confirm", "change", "cancelorder"):
         for row in u.screen.get("rows", []):
             for _, r, _ in row:

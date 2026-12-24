@@ -16,7 +16,6 @@ def credit_ref(u, amount, bank=0, ton=0):
     net = u.ref + amount - u.debt
     u.ref = max(net, 0)
     u.debt = max(-net, 0)
-    # bank_ref is a subset of ref. Legacy reversals consume xRocket first.
     added = max(0, u.ref - before)
     u.ton_ref = min(u.ref, u.ton_ref + min(ton, added))
     u.bank_ref = min(u.ref - u.ton_ref, u.bank_ref + min(bank, max(0, added - ton)))
@@ -132,7 +131,6 @@ def approve(db, p, admin):
         raise ValueError
     if p.method == "card":
         cards.unseal(p.sealed_card, p.uid, p.amount, p.last_four)
-    # Persist the irreversible transition before the only permitted POST.
     p.status = "sending"
     p.checked_at = now()
 
@@ -179,7 +177,6 @@ def eligible(db, u, total):
 def from_usdt(c, cents, rate):
     if cents < 1:
         raise ValueError
-    # Explicit USDT input fixes the amount charged. The wallet holds whole RUB.
     gross_kopecks = Decimal(cents) * Decimal(rate)
     net = int(
         (gross_kopecks * 100 / (10000 + c["fee"])).to_integral_value(

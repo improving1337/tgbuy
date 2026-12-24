@@ -1,5 +1,3 @@
-"""Optional per-product message for a successful purchase."""
-
 import sqlalchemy as sa
 from alembic import op
 

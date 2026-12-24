@@ -1,5 +1,3 @@
-"""Private chat navigation. SerializeChat guards the whole interaction, including I/O."""
-
 from aiogram.exceptions import TelegramBadRequest
 
 from .db import write_session
@@ -9,8 +7,6 @@ from .models import User
 
 
 async def remember(uid, chat_id, message_id, *, content=False):
-    # A notification can finish concurrently with navigation. Never move the
-    # pointer behind a newer message. Negative IDs mark non-menu content.
     async with write_session() as session:
         owner = await session.get(User, uid)
         key = str(chat_id)

@@ -1,5 +1,3 @@
-"""Public /start templates. A link only displays text and never authorizes a purchase."""
-
 import re
 
 from .base import View, e

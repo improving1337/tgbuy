@@ -1,5 +1,3 @@
-"""xRocket Pay API (Current). Only the provider can settle a payment."""
-
 import re
 import time
 from dataclasses import dataclass
@@ -17,7 +15,7 @@ FINAL = ("paid", "expired", "cancelled")
 
 
 class GatewayError(Exception):
-    """Never include request headers, payment links or upstream bodies in errors."""
+    pass
 
 
 def amount(cents: int) -> str:
@@ -143,7 +141,6 @@ class RocketPay:
         if not isinstance(result, dict):
             raise GatewayError
         target_type = result.get("targetType")
-        # xRocket can return its own resolved user_id in place of a Telegram ID.
         remote = result.get("payoutId")
         value = result.get("amount")
         if (

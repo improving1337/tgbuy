@@ -1,5 +1,3 @@
-"""Initialize store settings and retire the original catalog once on upgrade."""
-
 from . import cryptobot
 from .config import settings
 from .models import Audit, Config, Entry, Order, Payment, Product, Promo, Unit, User
@@ -69,8 +67,6 @@ def initialize(db):
         }
     if db.cfg.get("welcome") == "Выберите категорию товаров":
         config.values = {**db.cfg, "welcome": DEFAULTS["welcome"]}
-    # The old wallet contained only simulated RUB. Keep its exact snapshot
-    # and every original order/entry, but never let test rewards fund payouts.
     if "wallet_version" not in db.cfg:
         for u in db.all(User):
             u.legacy_demo = dict(cash=u.cash, bonus=u.bonus, ref=u.ref, debt=u.debt)
@@ -137,7 +133,6 @@ def initialize(db):
         config.values = {**db.cfg, **updates, "zip_checkout": True}
     if not config.seeded:
         return
-    # Match the original IDs AND contents, skipping stock and product edits.
     names = [
         "Premium Design Pack",
         "Creator Templates",
